@@ -1,0 +1,1214 @@
+{
+ "messages": [
+  {
+   "en": "This field is required.",
+   "hi": "यह फ़ील्ड आवश्यक है।",
+   "mr": "हे फील्ड आवश्यक आहे."
+  },
+  {
+   "en": "This field may not be blank.",
+   "hi": "यह फ़ील्ड खाली नहीं हो सकता।",
+   "mr": "हे फील्ड रिकामे ठेवता येणार नाही."
+  },
+  {
+   "en": "This field may not be null.",
+   "hi": "यह फ़ील्ड खाली (null) नहीं हो सकता।",
+   "mr": "हे फील्ड रिकामे (null) असू शकत नाही."
+  },
+  {
+   "en": "Not found.",
+   "hi": "नहीं मिला।",
+   "mr": "सापडले नाही."
+  },
+  {
+   "en": "You do not have permission to perform this action.",
+   "hi": "आपको यह कार्य करने की अनुमति नहीं है।",
+   "mr": "हे काम करण्याची तुम्हाला परवानगी नाही."
+  },
+  {
+   "en": "Authentication credentials were not provided.",
+   "hi": "प्रमाणीकरण की जानकारी नहीं दी गई।",
+   "mr": "प्रमाणीकरणाची माहिती दिलेली नाही."
+  },
+  {
+   "en": "A valid integer is required.",
+   "hi": "एक मान्य पूर्णांक आवश्यक है।",
+   "mr": "वैध पूर्ण संख्या आवश्यक आहे."
+  },
+  {
+   "en": "A valid number is required.",
+   "hi": "एक मान्य संख्या आवश्यक है।",
+   "mr": "वैध संख्या आवश्यक आहे."
+  },
+  {
+   "en": "Not a valid string.",
+   "hi": "यह मान्य पाठ नहीं है।",
+   "mr": "हा वैध मजकूर नाही."
+  },
+  {
+   "en": "Ensure this field has no more than {n} characters.",
+   "hi": "सुनिश्चित करें कि इस फ़ील्ड में {n} से अधिक अक्षर न हों।",
+   "mr": "या फील्डमध्ये {n} पेक्षा जास्त अक्षरे नसल्याची खात्री करा."
+  },
+  {
+   "en": "Ensure this field has at least {n} characters.",
+   "hi": "सुनिश्चित करें कि इस फ़ील्ड में कम से कम {n} अक्षर हों।",
+   "mr": "या फील्डमध्ये किमान {n} अक्षरे असल्याची खात्री करा."
+  },
+  {
+   "en": "Ensure this value is greater than or equal to {n}.",
+   "hi": "सुनिश्चित करें कि यह मान {n} के बराबर या उससे अधिक हो।",
+   "mr": "हे मूल्य {n} च्या बरोबर किंवा त्यापेक्षा जास्त असल्याची खात्री करा."
+  },
+  {
+   "en": "Ensure this value is less than or equal to {n}.",
+   "hi": "सुनिश्चित करें कि यह मान {n} के बराबर या उससे कम हो।",
+   "mr": "हे मूल्य {n} च्या बरोबर किंवा त्यापेक्षा कमी असल्याची खात्री करा."
+  },
+  {
+   "en": "Ensure that there are no more than {n} digits in total.",
+   "hi": "सुनिश्चित करें कि कुल अंक {n} से अधिक न हों।",
+   "mr": "एकूण अंक {n} पेक्षा जास्त नसल्याची खात्री करा."
+  },
+  {
+   "en": "Ensure that there are no more than {n} decimal places.",
+   "hi": "सुनिश्चित करें कि दशमलव के बाद {n} से अधिक अंक न हों।",
+   "mr": "दशांश चिन्हानंतर {n} पेक्षा जास्त अंक नसल्याची खात्री करा."
+  },
+  {
+   "en": "Ensure that there are no more than {n} digits before the decimal point.",
+   "hi": "सुनिश्चित करें कि दशमलव से पहले {n} से अधिक अंक न हों।",
+   "mr": "दशांश चिन्हाआधी {n} पेक्षा जास्त अंक नसल्याची खात्री करा."
+  },
+  {
+   "en": "\"{value}\" is not a valid choice.",
+   "hi": "\"{value}\" मान्य विकल्प नहीं है।",
+   "mr": "\"{value}\" हा वैध पर्याय नाही."
+  },
+  {
+   "en": "Invalid pk \"{pk}\" - object does not exist.",
+   "hi": "अमान्य चयन \"{pk}\" - यह मौजूद नहीं है।",
+   "mr": "अवैध निवड \"{pk}\" - ती अस्तित्वात नाही."
+  },
+  {
+   "en": "Date has wrong format. Use one of these formats instead: {fmt}.",
+   "hi": "तारीख़ का प्रारूप गलत है। इनमें से कोई प्रारूप उपयोग करें: {fmt}।",
+   "mr": "तारखेचे स्वरूप चुकीचे आहे. यापैकी एक स्वरूप वापरा: {fmt}."
+  },
+  {
+   "en": "Request was throttled. Expected available in {n} seconds.",
+   "hi": "बहुत अधिक अनुरोध हुए। {n} सेकंड बाद पुनः प्रयास करें।",
+   "mr": "खूप जास्त विनंत्या झाल्या. {n} सेकंदांनंतर पुन्हा प्रयत्न करा."
+  },
+  {
+   "en": "Request was throttled. Expected available in {n} second.",
+   "hi": "बहुत अधिक अनुरोध हुए। {n} सेकंड बाद पुनः प्रयास करें।",
+   "mr": "खूप जास्त विनंत्या झाल्या. {n} सेकंदानंतर पुन्हा प्रयत्न करा."
+  },
+  {
+   "en": "Method \"{method}\" not allowed.",
+   "hi": "विधि \"{method}\" की अनुमति नहीं है।",
+   "mr": "पद्धत \"{method}\" ला परवानगी नाही."
+  },
+  {
+   "en": "This field must be unique.",
+   "hi": "यह मान पहले से मौजूद है।",
+   "mr": "हे मूल्य आधीच अस्तित्वात आहे."
+  },
+  {
+   "en": "This list may not be empty.",
+   "hi": "यह सूची खाली नहीं हो सकती।",
+   "mr": "ही यादी रिकामी असू शकत नाही."
+  },
+  {
+   "en": "Invalid selection.",
+   "hi": "अमान्य चयन।",
+   "mr": "अवैध निवड."
+  },
+  {
+   "en": "The current password is wrong.",
+   "hi": "वर्तमान पासवर्ड गलत है।",
+   "mr": "सध्याचा पासवर्ड चुकीचा आहे."
+  },
+  {
+   "en": "Choose a password different from the current one.",
+   "hi": "वर्तमान पासवर्ड से अलग पासवर्ड चुनें।",
+   "mr": "सध्याच्या पासवर्डपेक्षा वेगळा पासवर्ड निवडा."
+  },
+  {
+   "en": "The username cannot be changed.",
+   "hi": "यूज़रनेम बदला नहीं जा सकता।",
+   "mr": "वापरकर्तानाव बदलता येत नाही."
+  },
+  {
+   "en": "Use the set-password action to change a password.",
+   "hi": "पासवर्ड बदलने के लिए 'पासवर्ड सेट करें' विकल्प का उपयोग करें।",
+   "mr": "पासवर्ड बदलण्यासाठी 'पासवर्ड सेट करा' पर्याय वापरा."
+  },
+  {
+   "en": "You cannot change your own role.",
+   "hi": "आप अपनी भूमिका स्वयं नहीं बदल सकते।",
+   "mr": "तुम्ही स्वतःची भूमिका बदलू शकत नाही."
+  },
+  {
+   "en": "You cannot deactivate your own account.",
+   "hi": "आप अपना खाता स्वयं निष्क्रिय नहीं कर सकते।",
+   "mr": "तुम्ही स्वतःचे खाते निष्क्रिय करू शकत नाही."
+  },
+  {
+   "en": "This employee already has a login.",
+   "hi": "इस कर्मचारी का लॉगिन पहले से मौजूद है।",
+   "mr": "या कर्मचाऱ्याचे लॉगिन आधीच अस्तित्वात आहे."
+  },
+  {
+   "en": "This reset link is invalid or has expired. Please request a new one.",
+   "hi": "यह रीसेट लिंक अमान्य है या समाप्त हो चुका है। कृपया नया लिंक माँगें।",
+   "mr": "ही रीसेट लिंक अवैध आहे किंवा तिची मुदत संपली आहे. कृपया नवीन लिंक मागवा."
+  },
+  {
+   "en": "Hello {name},",
+   "hi": "नमस्ते {name},",
+   "mr": "नमस्कार {name},"
+  },
+  {
+   "en": "Reset your Payroll password",
+   "hi": "अपना Payroll पासवर्ड रीसेट करें",
+   "mr": "तुमचा Payroll पासवर्ड रीसेट करा"
+  },
+  {
+   "en": "We received a request to reset the password of your Payroll account ({username}).",
+   "hi": "हमें आपके Payroll खाते ({username}) का पासवर्ड रीसेट करने का अनुरोध मिला है।",
+   "mr": "तुमच्या Payroll खात्याचा ({username}) पासवर्ड रीसेट करण्याची विनंती आम्हाला मिळाली आहे."
+  },
+  {
+   "en": "Open this link within {minutes} minutes to choose a new password:",
+   "hi": "नया पासवर्ड चुनने के लिए इस लिंक को {minutes} मिनट के भीतर खोलें:",
+   "mr": "नवीन पासवर्ड निवडण्यासाठी ही लिंक {minutes} मिनिटांत उघडा:"
+  },
+  {
+   "en": "The link works only once. If you did not ask for this, ignore this email; your password stays the same.",
+   "hi": "यह लिंक केवल एक बार काम करती है। यदि आपने यह अनुरोध नहीं किया है, तो इस ईमेल को अनदेखा करें; आपका पासवर्ड वही रहेगा।",
+   "mr": "ही लिंक फक्त एकदाच चालते. तुम्ही ही विनंती केली नसल्यास, हा ईमेल दुर्लक्षित करा; तुमचा पासवर्ड तसाच राहील."
+  },
+  {
+   "en": "Your Payroll password was changed",
+   "hi": "आपका Payroll पासवर्ड बदल दिया गया है",
+   "mr": "तुमचा Payroll पासवर्ड बदलला आहे"
+  },
+  {
+   "en": "The password of your Payroll account ({username}) was changed on {when} IST.",
+   "hi": "आपके Payroll खाते ({username}) का पासवर्ड {when} IST को बदला गया।",
+   "mr": "तुमच्या Payroll खात्याचा ({username}) पासवर्ड {when} IST रोजी बदलला गेला."
+  },
+  {
+   "en": "If this was not you, contact your company administrator immediately.",
+   "hi": "यदि यह आपने नहीं किया, तो तुरंत अपनी कंपनी के प्रशासक से संपर्क करें।",
+   "mr": "हे तुम्ही केले नसल्यास, ताबडतोब तुमच्या कंपनीच्या प्रशासकाशी संपर्क साधा."
+  },
+  {
+   "en": "Your user is not linked to a company.",
+   "hi": "आपका यूज़र किसी कंपनी से जुड़ा नहीं है।",
+   "mr": "तुमचा वापरकर्ता कोणत्याही कंपनीशी जोडलेला नाही."
+  },
+  {
+   "en": "Your user is not linked to an employee record.",
+   "hi": "आपका यूज़र किसी कर्मचारी रिकॉर्ड से जुड़ा नहीं है।",
+   "mr": "तुमचा वापरकर्ता कोणत्याही कर्मचारी नोंदीशी जोडलेला नाही."
+  },
+  {
+   "en": "Your role cannot do this.",
+   "hi": "आपकी भूमिका यह कार्य नहीं कर सकती।",
+   "mr": "तुमची भूमिका हे काम करू शकत नाही."
+  },
+  {
+   "en": "Only company admin or HR can do this.",
+   "hi": "यह कार्य केवल कंपनी एडमिन या HR कर सकते हैं।",
+   "mr": "हे काम फक्त कंपनी प्रशासक किंवा HR करू शकतात."
+  },
+  {
+   "en": "Files cannot be made right now.",
+   "hi": "अभी फ़ाइलें नहीं बनाई जा सकतीं।",
+   "mr": "सध्या फाइल्स बनवता येत नाहीत."
+  },
+  {
+   "en": "Employee not found in your company.",
+   "hi": "कर्मचारी आपकी कंपनी में नहीं मिला।",
+   "mr": "कर्मचारी तुमच्या कंपनीत सापडला नाही."
+  },
+  {
+   "en": "Employee not found.",
+   "hi": "कर्मचारी नहीं मिला।",
+   "mr": "कर्मचारी सापडला नाही."
+  },
+  {
+   "en": "Leave type not found in your company.",
+   "hi": "छुट्टी का प्रकार आपकी कंपनी में नहीं मिला।",
+   "mr": "रजेचा प्रकार तुमच्या कंपनीत सापडला नाही."
+  },
+  {
+   "en": "to_date cannot be before from_date.",
+   "hi": "to_date, from_date से पहले की नहीं हो सकती।",
+   "mr": "to_date ही from_date पूर्वीची असू शकत नाही."
+  },
+  {
+   "en": "A request cannot span two months. Split it at the month end.",
+   "hi": "एक अनुरोध दो महीनों में नहीं फैल सकता। इसे महीने के अंत पर बाँट दें।",
+   "mr": "एक विनंती दोन महिन्यांत विभागली जाऊ शकत नाही. ती महिन्याच्या शेवटी विभागा."
+  },
+  {
+   "en": "All these dates are weekly offs or holidays. Pick working days.",
+   "hi": "ये सभी तारीख़ें साप्ताहिक अवकाश या छुट्टियाँ हैं। कार्य दिवस चुनें।",
+   "mr": "या सर्व तारखा साप्ताहिक सुट्टी किंवा सुट्ट्या आहेत. कामाचे दिवस निवडा."
+  },
+  {
+   "en": "Days must be in steps of 0.5 and fit inside the working days (weekly offs and holidays are not counted).",
+   "hi": "दिन 0.5 के चरणों में हों और कार्य दिवसों के भीतर आएँ (साप्ताहिक अवकाश और छुट्टियाँ गिनी नहीं जातीं)।",
+   "mr": "दिवस 0.5 च्या पायऱ्यांमध्ये असावेत आणि कामाच्या दिवसांत बसावेत (साप्ताहिक सुट्टी आणि सुट्ट्या मोजल्या जात नाहीत)."
+  },
+  {
+   "en": "This leave type is not active.",
+   "hi": "यह छुट्टी का प्रकार सक्रिय नहीं है।",
+   "mr": "हा रजेचा प्रकार सक्रिय नाही."
+  },
+  {
+   "en": "Employee is not employed on these dates.",
+   "hi": "इन तारीख़ों पर कर्मचारी कार्यरत नहीं है।",
+   "mr": "या तारखांना कर्मचारी कार्यरत नाही."
+  },
+  {
+   "en": "This overlaps another pending or approved request.",
+   "hi": "यह किसी अन्य लंबित या स्वीकृत अनुरोध से टकराता है।",
+   "mr": "हे दुसऱ्या प्रलंबित किंवा मंजूर विनंतीशी जुळते."
+  },
+  {
+   "en": "Use the first day of the month, like {example}.",
+   "hi": "महीने का पहला दिन उपयोग करें, जैसे {example}।",
+   "mr": "महिन्याचा पहिला दिवस वापरा, उदा. {example}."
+  },
+  {
+   "en": "Use the first day of the month.",
+   "hi": "महीने का पहला दिन उपयोग करें।",
+   "mr": "महिन्याचा पहिला दिवस वापरा."
+  },
+  {
+   "en": "This month is locked. Unlock it first.",
+   "hi": "यह महीना लॉक है। पहले इसे अनलॉक करें।",
+   "mr": "हा महिना लॉक आहे. आधी तो अनलॉक करा."
+  },
+  {
+   "en": "Use steps of 0.5, not negative.",
+   "hi": "0.5 के चरणों में दर्ज करें, ऋणात्मक नहीं।",
+   "mr": "0.5 च्या पायऱ्यांमध्ये टाका, ऋण संख्या नको."
+  },
+  {
+   "en": "LOP days cannot be more than the days in the month.",
+   "hi": "LOP दिन महीने के दिनों से अधिक नहीं हो सकते।",
+   "mr": "LOP दिवस महिन्यातील दिवसांपेक्षा जास्त असू शकत नाहीत."
+  },
+  {
+   "en": "Overtime hours cannot be negative.",
+   "hi": "ओवरटाइम के घंटे ऋणात्मक नहीं हो सकते।",
+   "mr": "ओव्हरटाइमचे तास ऋण असू शकत नाहीत."
+  },
+  {
+   "en": "Overtime hours are more than the hours in the month.",
+   "hi": "ओवरटाइम के घंटे महीने के कुल घंटों से अधिक हैं।",
+   "mr": "ओव्हरटाइमचे तास महिन्यातील एकूण तासांपेक्षा जास्त आहेत."
+  },
+  {
+   "en": "Enter a date between the years 2000 and 2100.",
+   "hi": "वर्ष 2000 और 2100 के बीच की तारीख़ दर्ज करें।",
+   "mr": "वर्ष 2000 ते 2100 दरम्यानची तारीख टाका."
+  },
+  {
+   "en": "This date is already a company-wide holiday.",
+   "hi": "यह तारीख़ पहले से पूरी कंपनी के लिए अवकाश है।",
+   "mr": "ही तारीख आधीच संपूर्ण कंपनीसाठी सुट्टी आहे."
+  },
+  {
+   "en": "This date is already a holiday for this branch.",
+   "hi": "यह तारीख़ इस शाखा के लिए पहले से अवकाश है।",
+   "mr": "ही तारीख या शाखेसाठी आधीच सुट्टी आहे."
+  },
+  {
+   "en": "Unknown employee code.",
+   "hi": "कर्मचारी कोड अज्ञात है।",
+   "mr": "कर्मचारी कोड अज्ञात आहे."
+  },
+  {
+   "en": "Employee appears more than once.",
+   "hi": "कर्मचारी एक से अधिक बार आया है।",
+   "mr": "कर्मचारी एकापेक्षा जास्त वेळा आला आहे."
+  },
+  {
+   "en": "Employee had not joined by this month.",
+   "hi": "कर्मचारी इस महीने तक शामिल नहीं हुआ था।",
+   "mr": "कर्मचारी या महिन्यापर्यंत रुजू झाला नव्हता."
+  },
+  {
+   "en": "Employee had already left before this month.",
+   "hi": "कर्मचारी इस महीने से पहले ही छोड़ चुका था।",
+   "mr": "कर्मचारी या महिन्यापूर्वीच सोडून गेला होता."
+  },
+  {
+   "en": "Attendance for this month is locked.",
+   "hi": "इस महीने की उपस्थिति लॉक है।",
+   "mr": "या महिन्याची हजेरी लॉक आहे."
+  },
+  {
+   "en": "lop_days and overtime_hours must be numbers.",
+   "hi": "lop_days और overtime_hours संख्याएँ होनी चाहिए।",
+   "mr": "lop_days आणि overtime_hours या संख्या असाव्यात."
+  },
+  {
+   "en": "lop_days must be between 0 and {days}, in steps of 0.5.",
+   "hi": "lop_days 0 से {days} के बीच होना चाहिए, 0.5 के चरणों में।",
+   "mr": "lop_days 0 ते {days} दरम्यान, 0.5 च्या पायऱ्यांमध्ये असावा."
+  },
+  {
+   "en": "overtime_hours cannot be negative.",
+   "hi": "overtime_hours ऋणात्मक नहीं हो सकता।",
+   "mr": "overtime_hours ऋण असू शकत नाही."
+  },
+  {
+   "en": "Give from_date and to_date (YYYY-MM-DD), at most 31 days apart.",
+   "hi": "from_date और to_date (YYYY-MM-DD) दें, अधिकतम 31 दिन के अंतर पर।",
+   "mr": "from_date आणि to_date (YYYY-MM-DD) द्या, जास्तीत जास्त 31 दिवसांच्या अंतराने."
+  },
+  {
+   "en": "Use YYYY-MM-DD.",
+   "hi": "YYYY-MM-DD प्रारूप उपयोग करें।",
+   "mr": "YYYY-MM-DD स्वरूप वापरा."
+  },
+  {
+   "en": "Payroll for this month is locked, so attendance cannot be unlocked.",
+   "hi": "इस महीने का पेरोल लॉक है, इसलिए उपस्थिति अनलॉक नहीं की जा सकती।",
+   "mr": "या महिन्याचा पेरोल लॉक आहे, म्हणून हजेरी अनलॉक करता येत नाही."
+  },
+  {
+   "en": "Use weekdays 0 (Monday) to 6 (Sunday).",
+   "hi": "सप्ताह के दिन 0 (सोमवार) से 6 (रविवार) तक उपयोग करें।",
+   "mr": "आठवड्याचे दिवस 0 (सोमवार) ते 6 (रविवार) वापरा."
+  },
+  {
+   "en": "Each weekday can be listed only once.",
+   "hi": "प्रत्येक दिन केवल एक बार सूचीबद्ध किया जा सकता है।",
+   "mr": "प्रत्येक दिवस फक्त एकदाच नोंदवता येतो."
+  },
+  {
+   "en": "Keep at least one working day in the week.",
+   "hi": "सप्ताह में कम से कम एक कार्य दिवस रखें।",
+   "mr": "आठवड्यात किमान एक कामाचा दिवस ठेवा."
+  },
+  {
+   "en": "A branch with this name already exists.",
+   "hi": "इस नाम की शाखा पहले से मौजूद है।",
+   "mr": "या नावाची शाखा आधीच अस्तित्वात आहे."
+  },
+  {
+   "en": "The employee and month cannot be changed. Delete the line and add a new one.",
+   "hi": "कर्मचारी और महीना बदले नहीं जा सकते। पंक्ति हटाकर नई जोड़ें।",
+   "mr": "कर्मचारी आणि महिना बदलता येत नाही. ओळ हटवून नवीन जोडा."
+  },
+  {
+   "en": "Payroll for this month is already approved. Reopen the run first.",
+   "hi": "इस महीने का पेरोल पहले से स्वीकृत है। पहले रन को फिर से खोलें।",
+   "mr": "या महिन्याचा पेरोल आधीच मंजूर आहे. आधी रन पुन्हा उघडा."
+  },
+  {
+   "en": "Payroll for this month is already approved.",
+   "hi": "इस महीने का पेरोल पहले से स्वीकृत है।",
+   "mr": "या महिन्याचा पेरोल आधीच मंजूर आहे."
+  },
+  {
+   "en": "This employee is not employed in this month.",
+   "hi": "यह कर्मचारी इस महीने कार्यरत नहीं है।",
+   "mr": "हा कर्मचारी या महिन्यात कार्यरत नाही."
+  },
+  {
+   "en": "The employee is not employed in this month.",
+   "hi": "कर्मचारी इस महीने कार्यरत नहीं है।",
+   "mr": "कर्मचारी या महिन्यात कार्यरत नाही."
+  },
+  {
+   "en": "Type must be one of: {types}.",
+   "hi": "प्रकार इनमें से एक होना चाहिए: {types}।",
+   "mr": "प्रकार यापैकी एक असावा: {types}."
+  },
+  {
+   "en": "Amount must be a number.",
+   "hi": "राशि संख्या होनी चाहिए।",
+   "mr": "रक्कम संख्या असावी."
+  },
+  {
+   "en": "Amount must be more than 0.",
+   "hi": "राशि 0 से अधिक होनी चाहिए।",
+   "mr": "रक्कम 0 पेक्षा जास्त असावी."
+  },
+  {
+   "en": "Amount can have at most 2 decimals.",
+   "hi": "राशि में अधिकतम 2 दशमलव अंक हो सकते हैं।",
+   "mr": "रकमेत जास्तीत जास्त 2 दशांश अंक असू शकतात."
+  },
+  {
+   "en": "Taxable must be yes or no, or left empty.",
+   "hi": "कर योग्य (Taxable) में हाँ या नहीं लिखें, या खाली छोड़ें।",
+   "mr": "करपात्र (Taxable) मध्ये होय किंवा नाही लिहा, किंवा रिकामे सोडा."
+  },
+  {
+   "en": "Note is longer than 255 characters.",
+   "hi": "टिप्पणी 255 अक्षरों से लंबी है।",
+   "mr": "टीप 255 अक्षरांपेक्षा मोठी आहे."
+  },
+  {
+   "en": "The same employee, type and amount already exist for this month. Allow duplicates to add it again.",
+   "hi": "इस महीने के लिए वही कर्मचारी, प्रकार और राशि पहले से मौजूद हैं। दोबारा जोड़ने के लिए डुप्लिकेट की अनुमति दें।",
+   "mr": "या महिन्यासाठी तोच कर्मचारी, प्रकार आणि रक्कम आधीच अस्तित्वात आहे. पुन्हा जोडण्यासाठी डुप्लिकेटला परवानगी द्या."
+  },
+  {
+   "en": "The same employee, type and amount appear earlier in this file. Allow duplicates to add it again.",
+   "hi": "वही कर्मचारी, प्रकार और राशि इस फ़ाइल में पहले भी आए हैं। दोबारा जोड़ने के लिए डुप्लिकेट की अनुमति दें।",
+   "mr": "तोच कर्मचारी, प्रकार आणि रक्कम या फाइलमध्ये आधी आले आहेत. पुन्हा जोडण्यासाठी डुप्लिकेटला परवानगी द्या."
+  },
+  {
+   "en": "Arrears for this salary revision already exist.",
+   "hi": "इस वेतन संशोधन के लिए बकाया (एरियर्स) पहले से मौजूद है।",
+   "mr": "या वेतन सुधारणेसाठी थकबाकी (एरियर्स) आधीच अस्तित्वात आहे."
+  },
+  {
+   "en": "This is the first salary of the employee, so there are no arrears.",
+   "hi": "यह कर्मचारी का पहला वेतन है, इसलिए कोई बकाया नहीं है।",
+   "mr": "हे कर्मचाऱ्याचे पहिले वेतन आहे, म्हणून थकबाकी नाही."
+  },
+  {
+   "en": "The payment month must be after the month the revision starts.",
+   "hi": "भुगतान का महीना संशोधन शुरू होने वाले महीने के बाद का होना चाहिए।",
+   "mr": "देयकाचा महिना सुधारणा सुरू होणाऱ्या महिन्यानंतरचा असावा."
+  },
+  {
+   "en": "Enter a valid amount.",
+   "hi": "मान्य राशि दर्ज करें।",
+   "mr": "वैध रक्कम टाका."
+  },
+  {
+   "en": "Enter the year the financial year starts in, like 2026.",
+   "hi": "वह वर्ष दर्ज करें जिसमें वित्तीय वर्ष शुरू होता है, जैसे 2026।",
+   "mr": "आर्थिक वर्ष ज्या वर्षी सुरू होते ते वर्ष टाका, उदा. 2026."
+  },
+  {
+   "en": "A bonus run for FY {fy} already exists.",
+   "hi": "वित्तीय वर्ष {fy} के लिए बोनस रन पहले से मौजूद है।",
+   "mr": "आर्थिक वर्ष {fy} साठी बोनस रन आधीच अस्तित्वात आहे."
+  },
+  {
+   "en": "The payment month cannot be before the financial year starts.",
+   "hi": "भुगतान का महीना वित्तीय वर्ष शुरू होने से पहले का नहीं हो सकता।",
+   "mr": "देयकाचा महिना आर्थिक वर्ष सुरू होण्यापूर्वीचा असू शकत नाही."
+  },
+  {
+   "en": "Files can only be made for approved or locked payroll runs.",
+   "hi": "फ़ाइलें केवल स्वीकृत या लॉक किए गए पेरोल रन के लिए बनाई जा सकती हैं।",
+   "mr": "फाइल्स फक्त मंजूर किंवा लॉक केलेल्या पेरोल रनसाठी बनवता येतात."
+  },
+  {
+   "en": "This run has no payslips.",
+   "hi": "इस रन में कोई वेतन पर्ची नहीं है।",
+   "mr": "या रनमध्ये कोणतीही वेतन पावती नाही."
+  },
+  {
+   "en": "No employee has net pay to transfer in this run.",
+   "hi": "इस रन में किसी कर्मचारी का हस्तांतरित करने योग्य शुद्ध वेतन नहीं है।",
+   "mr": "या रनमध्ये कोणत्याही कर्मचाऱ्याचे हस्तांतरित करण्यासाठी निव्वळ वेतन नाही."
+  },
+  {
+   "en": "{who}: bank name is missing.",
+   "hi": "{who}: बैंक का नाम नहीं है।",
+   "mr": "{who}: बँकेचे नाव नाही."
+  },
+  {
+   "en": "{who}: account number is missing or not 9 to 18 digits.",
+   "hi": "{who}: खाता संख्या नहीं है या 9 से 18 अंकों की नहीं है।",
+   "mr": "{who}: खाते क्रमांक नाही किंवा 9 ते 18 अंकी नाही."
+  },
+  {
+   "en": "{who}: IFSC is missing or invalid.",
+   "hi": "{who}: IFSC नहीं है या अमान्य है।",
+   "mr": "{who}: IFSC नाही किंवा अवैध आहे."
+  },
+  {
+   "en": "{who}: UAN is missing or not 12 digits.",
+   "hi": "{who}: UAN नहीं है या 12 अंकों का नहीं है।",
+   "mr": "{who}: UAN नाही किंवा 12 अंकी नाही."
+  },
+  {
+   "en": "{who}: ESI IP number is missing or not 10 digits.",
+   "hi": "{who}: ESI आईपी नंबर नहीं है या 10 अंकों का नहीं है।",
+   "mr": "{who}: ESI आयपी क्रमांक नाही किंवा 10 अंकी नाही."
+  },
+  {
+   "en": "{who}: the PF wage base cannot be read from the saved payslip.",
+   "hi": "{who}: सहेजी गई वेतन पर्ची से PF वेतन आधार पढ़ा नहीं जा सका।",
+   "mr": "{who}: जतन केलेल्या वेतन पावतीवरून PF वेतन आधार वाचता आला नाही."
+  },
+  {
+   "en": "{who} ({month}): no TDS computation is saved for this payslip.",
+   "hi": "{who} ({month}): इस वेतन पर्ची के लिए कोई TDS गणना सहेजी नहीं गई है।",
+   "mr": "{who} ({month}): या वेतन पावतीसाठी TDS गणना जतन केलेली नाही."
+  },
+  {
+   "en": "A salary advance cannot be more than {cap} (company loan policy).",
+   "hi": "वेतन अग्रिम {cap} से अधिक नहीं हो सकता (कंपनी ऋण नीति)।",
+   "mr": "पगार आगाऊ रक्कम {cap} पेक्षा जास्त असू शकत नाही (कंपनीचे कर्ज धोरण)."
+  },
+  {
+   "en": "A loan cannot be more than {cap} (company loan policy).",
+   "hi": "ऋण {cap} से अधिक नहीं हो सकता (कंपनी ऋण नीति)।",
+   "mr": "कर्ज {cap} पेक्षा जास्त असू शकत नाही (कंपनीचे कर्ज धोरण)."
+  },
+  {
+   "en": "The employee has no salary entered, so the EMI limit cannot be checked.",
+   "hi": "कर्मचारी का वेतन दर्ज नहीं है, इसलिए EMI सीमा जाँची नहीं जा सकती।",
+   "mr": "कर्मचाऱ्याचे वेतन नोंदवलेले नाही, म्हणून EMI मर्यादा तपासता येत नाही."
+  },
+  {
+   "en": "The EMI of {emi} is more than {percent}% of the monthly salary ({salary}), which allows {allowed}. Use more EMIs or a smaller amount.",
+   "hi": "EMI {emi}, मासिक वेतन ({salary}) के {percent}% से अधिक है; अनुमत सीमा {allowed} है। अधिक EMI चुनें या राशि कम करें।",
+   "mr": "EMI {emi} हा मासिक वेतनाच्या ({salary}) {percent}% पेक्षा जास्त आहे; मर्यादा {allowed} आहे. जास्त EMI निवडा किंवा रक्कम कमी करा."
+  },
+  {
+   "en": "This employee already has an open loan or advance. Close or cancel it first (company loan policy).",
+   "hi": "इस कर्मचारी का एक ऋण या अग्रिम पहले से खुला है। पहले उसे बंद या रद्द करें (कंपनी ऋण नीति)।",
+   "mr": "या कर्मचाऱ्याचे एक कर्ज किंवा आगाऊ रक्कम आधीच खुली आहे. आधी ती बंद किंवा रद्द करा (कंपनीचे कर्ज धोरण)."
+  },
+  {
+   "en": "Too many EMIs for this amount.",
+   "hi": "इस राशि के लिए EMI की संख्या बहुत अधिक है।",
+   "mr": "या रकमेसाठी EMI ची संख्या खूप जास्त आहे."
+  },
+  {
+   "en": "The employee leaves before the first EMI.",
+   "hi": "कर्मचारी पहली EMI से पहले छोड़ रहा है।",
+   "mr": "कर्मचारी पहिल्या EMI पूर्वी सोडत आहे."
+  },
+  {
+   "en": "Only a draft loan can be edited.",
+   "hi": "केवल ड्राफ़्ट ऋण को ही संपादित किया जा सकता है।",
+   "mr": "फक्त मसुदा (ड्राफ्ट) कर्ज संपादित करता येते."
+  },
+  {
+   "en": "Choose the EMI to skip.",
+   "hi": "छोड़ने के लिए EMI चुनें।",
+   "mr": "वगळायची EMI निवडा."
+  },
+  {
+   "en": "A statement can only be made for an approved or closed loan.",
+   "hi": "विवरण केवल स्वीकृत या बंद ऋण के लिए बनाया जा सकता है।",
+   "mr": "विवरण फक्त मंजूर किंवा बंद कर्जासाठी बनवता येते."
+  },
+  {
+   "en": "Calculate the bonus run first: a draft has no lines.",
+   "hi": "पहले बोनस रन की गणना करें: ड्राफ़्ट में कोई पंक्ति नहीं होती।",
+   "mr": "आधी बोनस रनची गणना करा: मसुद्यात कोणत्याही ओळी नसतात."
+  },
+  {
+   "en": "This bonus run has no lines.",
+   "hi": "इस बोनस रन में कोई पंक्ति नहीं है।",
+   "mr": "या बोनस रनमध्ये कोणत्याही ओळी नाहीत."
+  },
+  {
+   "en": "Calculate the arrears statement first: a draft has no lines.",
+   "hi": "पहले बकाया (एरियर्स) विवरण की गणना करें: ड्राफ़्ट में कोई पंक्ति नहीं होती।",
+   "mr": "आधी थकबाकी (एरियर्स) विवरणाची गणना करा: मसुद्यात कोणत्याही ओळी नसतात."
+  },
+  {
+   "en": "This arrears statement has no lines.",
+   "hi": "इस बकाया (एरियर्स) विवरण में कोई पंक्ति नहीं है।",
+   "mr": "या थकबाकी (एरियर्स) विवरणात कोणत्याही ओळी नाहीत."
+  },
+  {
+   "en": "Use file=pdf or file=xlsx.",
+   "hi": "file=pdf या file=xlsx उपयोग करें।",
+   "mr": "file=pdf किंवा file=xlsx वापरा."
+  },
+  {
+   "en": "Enter an employee or an employer amount.",
+   "hi": "कर्मचारी या नियोक्ता की राशि दर्ज करें।",
+   "mr": "कर्मचारी किंवा नियोक्ता यांची रक्कम टाका."
+  },
+  {
+   "en": "The end date is before the start date.",
+   "hi": "समाप्ति तिथि प्रारंभ तिथि से पहले है।",
+   "mr": "समाप्तीची तारीख सुरुवातीच्या तारखेपूर्वी आहे."
+  },
+  {
+   "en": "The upper wage limit must be above the lower limit.",
+   "hi": "वेतन की ऊपरी सीमा निचली सीमा से अधिक होनी चाहिए।",
+   "mr": "वेतनाची वरची मर्यादा खालच्या मर्यादेपेक्षा जास्त असावी."
+  },
+  {
+   "en": "A rule for this state and wage band already covers these dates. End it first, then add the new one.",
+   "hi": "इस राज्य और वेतन श्रेणी का एक नियम इन तारीख़ों को पहले से कवर करता है। पहले उसे समाप्त करें, फिर नया जोड़ें।",
+   "mr": "या राज्य आणि वेतन श्रेणीचा एक नियम या तारखा आधीच व्यापतो. आधी तो संपवा, मग नवीन जोडा."
+  },
+  {
+   "en": "Payroll for {month} is already approved. Choose a later start date, or reopen that run.",
+   "hi": "{month} का पेरोल पहले से स्वीकृत है। बाद की प्रारंभ तिथि चुनें, या उस रन को फिर से खोलें।",
+   "mr": "{month} चा पेरोल आधीच मंजूर आहे. नंतरची सुरुवातीची तारीख निवडा, किंवा तो रन पुन्हा उघडा."
+  },
+  {
+   "en": "Payroll for {month} is already approved. Reopen that run first.",
+   "hi": "{month} का पेरोल पहले से स्वीकृत है। पहले उस रन को फिर से खोलें।",
+   "mr": "{month} चा पेरोल आधीच मंजूर आहे. आधी तो रन पुन्हा उघडा."
+  },
+  {
+   "en": "No employee has a provident fund deduction in this run.",
+   "hi": "इस रन में किसी कर्मचारी की भविष्य निधि (PF) कटौती नहीं है।",
+   "mr": "या रनमध्ये कोणत्याही कर्मचाऱ्याची भविष्य निर्वाह निधी (PF) कपात नाही."
+  },
+  {
+   "en": "No employee has an ESI deduction in this run.",
+   "hi": "इस रन में किसी कर्मचारी की ESI कटौती नहीं है।",
+   "mr": "या रनमध्ये कोणत्याही कर्मचाऱ्याची ESI कपात नाही."
+  },
+  {
+   "en": "No Professional Tax was deducted in this run.",
+   "hi": "इस रन में कोई व्यावसायिक कर कटौती नहीं हुई।",
+   "mr": "या रनमध्ये कोणताही व्यवसाय कर कापला गेला नाही."
+  },
+  {
+   "en": "No approved or locked payroll run exists for tax year {year}, quarter {quarter}.",
+   "hi": "कर वर्ष {year}, तिमाही {quarter} के लिए कोई स्वीकृत या लॉक किया गया पेरोल रन नहीं है।",
+   "mr": "कर वर्ष {year}, तिमाही {quarter} साठी मंजूर किंवा लॉक केलेला पेरोल रन नाही."
+  },
+  {
+   "en": "The payroll runs in this quarter have no payslips.",
+   "hi": "इस तिमाही के पेरोल रन में कोई वेतन पर्ची नहीं है।",
+   "mr": "या तिमाहीतील पेरोल रनमध्ये वेतन पावत्या नाहीत."
+  },
+  {
+   "en": "No approved or locked payroll run found for {month} to compare with.",
+   "hi": "तुलना के लिए {month} का कोई स्वीकृत या लॉक किया गया पेरोल रन नहीं मिला।",
+   "mr": "तुलनेसाठी {month} चा मंजूर किंवा लॉक केलेला पेरोल रन सापडला नाही."
+  },
+  {
+   "en": "Both payroll runs have no payslips.",
+   "hi": "दोनों पेरोल रन में कोई वेतन पर्ची नहीं है।",
+   "mr": "दोन्ही पेरोल रनमध्ये वेतन पावत्या नाहीत."
+  },
+  {
+   "en": "No Labour Welfare Fund was deducted in this run.",
+   "hi": "इस रन में श्रम कल्याण कोष की कोई कटौती नहीं हुई।",
+   "mr": "या रनमध्ये कामगार कल्याण निधीची कोणतीही कपात झाली नाही."
+  },
+  {
+   "en": "{name} is required and must be a whole number.",
+   "hi": "{name} आवश्यक है और पूर्ण संख्या होनी चाहिए।",
+   "mr": "{name} आवश्यक आहे आणि ती पूर्ण संख्या असावी."
+  },
+  {
+   "en": "{name} must be between {low} and {high}.",
+   "hi": "{name} {low} और {high} के बीच होना चाहिए।",
+   "mr": "{name} {low} ते {high} दरम्यान असावे."
+  },
+  {
+   "en": "Value cannot be negative.",
+   "hi": "मान ऋणात्मक नहीं हो सकता।",
+   "mr": "मूल्य ऋण असू शकत नाही."
+  },
+  {
+   "en": "Files can only be made for approved or locked settlements.",
+   "hi": "फ़ाइलें केवल स्वीकृत या लॉक किए गए निपटान के लिए बनाई जा सकती हैं।",
+   "mr": "फाइल्स फक्त मंजूर किंवा लॉक केलेल्या निपटाऱ्यासाठी बनवता येतात."
+  },
+  {
+   "en": "There is no amount to pay the employee in this settlement.",
+   "hi": "इस निपटान में कर्मचारी को देने के लिए कोई राशि नहीं है।",
+   "mr": "या निपटाऱ्यात कर्मचाऱ्याला देण्यासाठी कोणतीही रक्कम नाही."
+  },
+  {
+   "en": "No approved settlement is available yet.",
+   "hi": "अभी कोई स्वीकृत निपटान उपलब्ध नहीं है।",
+   "mr": "अजून कोणताही मंजूर निपटारा उपलब्ध नाही."
+  },
+  {
+   "en": "Settlement not found in your company.",
+   "hi": "निपटान आपकी कंपनी में नहीं मिला।",
+   "mr": "निपटारा तुमच्या कंपनीत सापडला नाही."
+  },
+  {
+   "en": "This settlement is already approved.",
+   "hi": "यह निपटान पहले से स्वीकृत है।",
+   "mr": "हा निपटारा आधीच मंजूर आहे."
+  },
+  {
+   "en": "The employee cannot be changed.",
+   "hi": "कर्मचारी बदला नहीं जा सकता।",
+   "mr": "कर्मचारी बदलता येत नाही."
+  },
+  {
+   "en": "A settlement already exists for this employee.",
+   "hi": "इस कर्मचारी के लिए निपटान पहले से मौजूद है।",
+   "mr": "या कर्मचाऱ्यासाठी निपटारा आधीच अस्तित्वात आहे."
+  },
+  {
+   "en": "This settlement is already approved. Reopen it before editing.",
+   "hi": "यह निपटान पहले से स्वीकृत है। संपादित करने से पहले इसे फिर से खोलें।",
+   "mr": "हा निपटारा आधीच मंजूर आहे. संपादित करण्यापूर्वी तो पुन्हा उघडा."
+  },
+  {
+   "en": "Enter a year such as 2026.",
+   "hi": "कोई वर्ष दर्ज करें, जैसे 2026।",
+   "mr": "एखादे वर्ष टाका, उदा. 2026."
+  },
+  {
+   "en": "Declarations can only be made for the current tax year ({year}).",
+   "hi": "घोषणाएँ केवल वर्तमान कर वर्ष ({year}) के लिए की जा सकती हैं।",
+   "mr": "घोषणा फक्त चालू कर वर्षासाठी ({year}) करता येतात."
+  },
+  {
+   "en": "Unknown deduction category.",
+   "hi": "कटौती की श्रेणी अज्ञात है।",
+   "mr": "कपातीची श्रेणी अज्ञात आहे."
+  },
+  {
+   "en": "You already have a declaration for this category. Edit it instead.",
+   "hi": "इस श्रेणी के लिए आपकी घोषणा पहले से मौजूद है। उसे संपादित करें।",
+   "mr": "या श्रेणीसाठी तुमची घोषणा आधीच आहे. ती संपादित करा."
+  },
+  {
+   "en": "This tax year is closed for changes.",
+   "hi": "यह कर वर्ष बदलावों के लिए बंद है।",
+   "mr": "हे कर वर्ष बदलांसाठी बंद आहे."
+  },
+  {
+   "en": "HR has verified this declaration. Ask HR to reopen it before changing it.",
+   "hi": "HR ने इस घोषणा को सत्यापित कर दिया है। बदलने से पहले HR से इसे फिर से खोलने को कहें।",
+   "mr": "HR ने ही घोषणा सत्यापित केली आहे. बदलण्यापूर्वी HR ला ती पुन्हा उघडायला सांगा."
+  },
+  {
+   "en": "Cannot be changed. Create a new declaration instead.",
+   "hi": "बदला नहीं जा सकता। इसके बजाय नई घोषणा बनाएँ।",
+   "mr": "बदलता येत नाही. त्याऐवजी नवीन घोषणा तयार करा."
+  },
+  {
+   "en": "You can only choose a regime for the current tax year ({year}).",
+   "hi": "आप केवल वर्तमान कर वर्ष ({year}) के लिए कर व्यवस्था चुन सकते हैं।",
+   "mr": "तुम्ही फक्त चालू कर वर्षासाठी ({year}) कर प्रणाली निवडू शकता."
+  },
+  {
+   "en": "This line is verified. Unverify it before changing it.",
+   "hi": "यह पंक्ति सत्यापित है। बदलने से पहले इसका सत्यापन हटाएँ।",
+   "mr": "ही ओळ सत्यापित आहे. बदलण्यापूर्वी तिचे सत्यापन काढा."
+  },
+  {
+   "en": "Cannot be more than the declared amount.",
+   "hi": "घोषित राशि से अधिक नहीं हो सकता।",
+   "mr": "घोषित रकमेपेक्षा जास्त असू शकत नाही."
+  },
+  {
+   "en": "Income tax rules are not set up: {detail}",
+   "hi": "आयकर नियम सेट नहीं किए गए हैं: {detail}",
+   "mr": "आयकर नियम सेट केलेले नाहीत: {detail}"
+  },
+  {
+   "en": "No {label} rule effective on {date}",
+   "hi": "{date} को प्रभावी कोई {label} नियम नहीं मिला",
+   "mr": "{date} रोजी लागू असलेला कोणताही {label} नियम सापडला नाही"
+  },
+  {
+   "en": "No {regime} {age_group} tax slabs effective on {date}",
+   "hi": "{date} को प्रभावी {regime} {age_group} कर स्लैब नहीं मिले",
+   "mr": "{date} रोजी लागू असलेले {regime} {age_group} कर स्लॅब सापडले नाहीत"
+  },
+  {
+   "en": "No {regime} surcharge slabs effective on {date}",
+   "hi": "{date} को प्रभावी {regime} अधिभार स्लैब नहीं मिले",
+   "mr": "{date} रोजी लागू असलेले {regime} अधिभार स्लॅब सापडले नाहीत"
+  },
+  {
+   "en": "No tax deduction rules effective on {date}",
+   "hi": "{date} को प्रभावी कोई कर कटौती नियम नहीं मिला",
+   "mr": "{date} रोजी लागू असलेला कोणताही कर कपात नियम सापडला नाही"
+  },
+  {
+   "en": "Only pending requests can be approved.",
+   "hi": "केवल लंबित अनुरोध ही स्वीकृत किए जा सकते हैं।",
+   "mr": "फक्त प्रलंबित विनंत्या मंजूर करता येतात."
+  },
+  {
+   "en": "Insufficient {code} balance: {available} available, {days} requested.",
+   "hi": "{code} शेष अपर्याप्त है: {available} उपलब्ध, {days} मांगे गए।",
+   "mr": "{code} शिल्लक अपुरी आहे: {available} उपलब्ध, {days} मागितले."
+  },
+  {
+   "en": "Only pending requests can be rejected.",
+   "hi": "केवल लंबित अनुरोध ही अस्वीकृत किए जा सकते हैं।",
+   "mr": "फक्त प्रलंबित विनंत्या नाकारता येतात."
+  },
+  {
+   "en": "Only HR can cancel an approved leave.",
+   "hi": "स्वीकृत छुट्टी केवल HR ही रद्द कर सकता है।",
+   "mr": "मंजूर रजा फक्त HR रद्द करू शकतो."
+  },
+  {
+   "en": "This request can no longer be cancelled.",
+   "hi": "इस अनुरोध को अब रद्द नहीं किया जा सकता।",
+   "mr": "ही विनंती आता रद्द करता येणार नाही."
+  },
+  {
+   "en": "The salary effective {date} cannot be worked out: {error}",
+   "hi": "{date} से प्रभावी वेतन की गणना नहीं हो सकी: {error}",
+   "mr": "{date} पासून लागू असलेल्या पगाराची गणना करता आली नाही: {error}"
+  },
+  {
+   "en": "Payroll for the payment month is already approved. Choose a later month.",
+   "hi": "भुगतान माह का पेरोल पहले ही स्वीकृत हो चुका है। बाद का महीना चुनें।",
+   "mr": "पेमेंट महिन्याचा पेरोल आधीच मंजूर झाला आहे. नंतरचा महिना निवडा."
+  },
+  {
+   "en": "These arrears are already posted.",
+   "hi": "ये बकाया पहले ही पोस्ट हो चुके हैं।",
+   "mr": "ही थकबाकी आधीच पोस्ट झाली आहे."
+  },
+  {
+   "en": "The new salary is not higher than the earlier one. Arrears are only for increases; recover any overpayment with a deduction adjustment.",
+   "hi": "नया वेतन पहले वेतन से अधिक नहीं है। बकाया केवल वृद्धि के लिए होता है; अधिक भुगतान की वसूली कटौती समायोजन से करें।",
+   "mr": "नवीन पगार आधीच्या पगारापेक्षा जास्त नाही. थकबाकी फक्त वाढीसाठी असते; जास्त दिलेली रक्कम कपात समायोजनाने वसूल करा."
+  },
+  {
+   "en": "Only a calculated statement can be edited.",
+   "hi": "केवल गणना किया गया विवरण ही संपादित किया जा सकता है।",
+   "mr": "फक्त गणना केलेले विवरण संपादित करता येते."
+  },
+  {
+   "en": "That line is not in this statement.",
+   "hi": "वह पंक्ति इस विवरण में नहीं है।",
+   "mr": "ती ओळ या विवरणात नाही."
+  },
+  {
+   "en": "The amount cannot be negative.",
+   "hi": "राशि ऋणात्मक नहीं हो सकती।",
+   "mr": "रक्कम ऋण असू शकत नाही."
+  },
+  {
+   "en": "The amount cannot be more than the calculated arrears ({amount}).",
+   "hi": "राशि गणना किए गए बकाया ({amount}) से अधिक नहीं हो सकती।",
+   "mr": "रक्कम गणना केलेल्या थकबाकीपेक्षा ({amount}) जास्त असू शकत नाही."
+  },
+  {
+   "en": "There are no arrears to pay for this month.",
+   "hi": "इस महीने के लिए भुगतान योग्य कोई बकाया नहीं है।",
+   "mr": "या महिन्यासाठी देय थकबाकी नाही."
+  },
+  {
+   "en": "Only a calculated statement can be posted.",
+   "hi": "केवल गणना किया गया विवरण ही पोस्ट किया जा सकता है।",
+   "mr": "फक्त गणना केलेले विवरण पोस्ट करता येते."
+  },
+  {
+   "en": "The employee is not employed in the payment month. Pay it in the final settlement.",
+   "hi": "कर्मचारी भुगतान माह में कार्यरत नहीं है। इसका भुगतान अंतिम निपटान में करें।",
+   "mr": "कर्मचारी पेमेंट महिन्यात कार्यरत नाही. याचे पेमेंट अंतिम समझोत्यात करा."
+  },
+  {
+   "en": "Payroll for these months changed after the arrears were calculated. Calculate again.",
+   "hi": "बकाया की गणना के बाद इन महीनों का पेरोल बदल गया है। फिर से गणना करें।",
+   "mr": "थकबाकीची गणना केल्यानंतर या महिन्यांचा पेरोल बदलला आहे. पुन्हा गणना करा."
+  },
+  {
+   "en": "There are no arrears to post.",
+   "hi": "पोस्ट करने के लिए कोई बकाया नहीं है।",
+   "mr": "पोस्ट करण्यासाठी थकबाकी नाही."
+  },
+  {
+   "en": "Posted arrears cannot be deleted. Remove the Arrears adjustment in Payroll > Adjustments.",
+   "hi": "पोस्ट किया गया बकाया हटाया नहीं जा सकता। पेरोल > समायोजन में बकाया समायोजन हटाएं।",
+   "mr": "पोस्ट केलेली थकबाकी हटवता येत नाही. पेरोल > समायोजन मधील थकबाकी समायोजन काढून टाका."
+  },
+  {
+   "en": "This bonus run is already posted.",
+   "hi": "यह बोनस रन पहले ही पोस्ट हो चुका है।",
+   "mr": "हा बोनस रन आधीच पोस्ट झाला आहे."
+  },
+  {
+   "en": "No Basic or Dearness allowance salary components are defined.",
+   "hi": "मूल वेतन या महंगाई भत्ते का कोई वेतन घटक परिभाषित नहीं है।",
+   "mr": "मूळ पगार किंवा महागाई भत्त्याचा कोणताही पगार घटक निश्चित केलेला नाही."
+  },
+  {
+   "en": "There are no approved payroll runs in this financial year yet.",
+   "hi": "इस वित्तीय वर्ष में अभी तक कोई स्वीकृत पेरोल रन नहीं है।",
+   "mr": "या आर्थिक वर्षात अद्याप कोणताही मंजूर पेरोल रन नाही."
+  },
+  {
+   "en": "Only a calculated run can be edited.",
+   "hi": "केवल गणना किया गया रन ही संपादित किया जा सकता है।",
+   "mr": "फक्त गणना केलेला रन संपादित करता येतो."
+  },
+  {
+   "en": "That line is not in this run.",
+   "hi": "वह पंक्ति इस रन में नहीं है।",
+   "mr": "ती ओळ या रनमध्ये नाही."
+  },
+  {
+   "en": "Bonus cannot be more than {rate}% of the wages counted ({base}).",
+   "hi": "बोनस गिने गए वेतन ({base}) के {rate}% से अधिक नहीं हो सकता।",
+   "mr": "बोनस मोजलेल्या वेतनाच्या ({base}) {rate}% पेक्षा जास्त असू शकत नाही."
+  },
+  {
+   "en": "This employee is not employed in the payment month. Pay it in the final settlement.",
+   "hi": "यह कर्मचारी भुगतान माह में कार्यरत नहीं है। इसका भुगतान अंतिम निपटान में करें।",
+   "mr": "हा कर्मचारी पेमेंट महिन्यात कार्यरत नाही. याचे पेमेंट अंतिम समझोत्यात करा."
+  },
+  {
+   "en": "Only a calculated run can be posted.",
+   "hi": "केवल गणना किया गया रन ही पोस्ट किया जा सकता है।",
+   "mr": "फक्त गणना केलेला रन पोस्ट करता येतो."
+  },
+  {
+   "en": "Payroll for this financial year changed after the bonus was calculated. Calculate it again.",
+   "hi": "बोनस की गणना के बाद इस वित्तीय वर्ष का पेरोल बदल गया है। फिर से गणना करें।",
+   "mr": "बोनसची गणना केल्यानंतर या आर्थिक वर्षाचा पेरोल बदलला आहे. पुन्हा गणना करा."
+  },
+  {
+   "en": "There is no bonus to post.",
+   "hi": "पोस्ट करने के लिए कोई बोनस नहीं है।",
+   "mr": "पोस्ट करण्यासाठी बोनस नाही."
+  },
+  {
+   "en": "Not employed in the payment month: {codes}. Exclude them and pay in the final settlement.",
+   "hi": "भुगतान माह में कार्यरत नहीं: {codes}। इन्हें बाहर रखें और अंतिम निपटान में भुगतान करें।",
+   "mr": "पेमेंट महिन्यात कार्यरत नाहीत: {codes}. त्यांना वगळा आणि अंतिम समझोत्यात पेमेंट करा."
+  },
+  {
+   "en": "A posted bonus run cannot be deleted. Remove its Bonus adjustments in Payroll > Adjustments.",
+   "hi": "पोस्ट किया गया बोनस रन हटाया नहीं जा सकता। पेरोल > समायोजन में इसके बोनस समायोजन हटाएं।",
+   "mr": "पोस्ट केलेला बोनस रन हटवता येत नाही. पेरोल > समायोजन मधील त्याचे बोनस समायोजन काढून टाका."
+  },
+  {
+   "en": "Payroll is already approved for that month or a later one. Choose a later first EMI month.",
+   "hi": "उस महीने या उसके बाद के किसी महीने का पेरोल पहले ही स्वीकृत हो चुका है। पहली EMI के लिए बाद का महीना चुनें।",
+   "mr": "त्या किंवा नंतरच्या महिन्याचा पेरोल आधीच मंजूर झाला आहे. पहिल्या EMI साठी नंतरचा महिना निवडा."
+  },
+  {
+   "en": "This employee has an approved settlement; loans can no longer change.",
+   "hi": "इस कर्मचारी का निपटान स्वीकृत हो चुका है; ऋण में अब बदलाव नहीं हो सकता।",
+   "mr": "या कर्मचाऱ्याचा समझोता मंजूर झाला आहे; कर्जात आता बदल करता येणार नाही."
+  },
+  {
+   "en": "This employee has exited.",
+   "hi": "इस कर्मचारी ने नौकरी छोड़ दी है।",
+   "mr": "या कर्मचाऱ्याने नोकरी सोडली आहे."
+  },
+  {
+   "en": "Only a draft loan can be approved.",
+   "hi": "केवल ड्राफ्ट ऋण ही स्वीकृत किया जा सकता है।",
+   "mr": "फक्त मसुदा कर्ज मंजूर करता येते."
+  },
+  {
+   "en": "EMIs have already been deducted. Use \"close\" if the balance was paid outside payroll.",
+   "hi": "EMI पहले ही काटी जा चुकी हैं। यदि शेष राशि पेरोल के बाहर चुकाई गई थी तो \"बंद करें\" का उपयोग करें।",
+   "mr": "EMI आधीच कापल्या गेल्या आहेत. शिल्लक रक्कम पेरोलबाहेर भरली असल्यास \"बंद करा\" वापरा."
+  },
+  {
+   "en": "This loan is already closed or cancelled.",
+   "hi": "यह ऋण पहले ही बंद या रद्द हो चुका है।",
+   "mr": "हे कर्ज आधीच बंद किंवा रद्द झाले आहे."
+  },
+  {
+   "en": "Only an approved loan can be closed.",
+   "hi": "केवल स्वीकृत ऋण ही बंद किया जा सकता है।",
+   "mr": "फक्त मंजूर कर्ज बंद करता येते."
+  },
+  {
+   "en": "Say how the balance was paid.",
+   "hi": "बताएं कि शेष राशि का भुगतान कैसे किया गया।",
+   "mr": "शिल्लक रक्कम कशी भरली ते सांगा."
+  },
+  {
+   "en": "Only an approved loan can have an EMI skipped.",
+   "hi": "केवल स्वीकृत ऋण की EMI ही छोड़ी जा सकती है।",
+   "mr": "फक्त मंजूर कर्जाची EMI वगळता येते."
+  },
+  {
+   "en": "Give a reason for skipping this EMI.",
+   "hi": "इस EMI को छोड़ने का कारण बताएं।",
+   "mr": "ही EMI वगळण्याचे कारण द्या."
+  },
+  {
+   "en": "Only a scheduled EMI can be skipped.",
+   "hi": "केवल निर्धारित EMI ही छोड़ी जा सकती है।",
+   "mr": "फक्त नियोजित EMI वगळता येते."
+  },
+  {
+   "en": "A loan deducted in this run was closed or settled afterwards, so the run cannot be reopened.",
+   "hi": "इस रन में काटा गया एक ऋण बाद में बंद या निपटा दिया गया, इसलिए रन को फिर से नहीं खोला जा सकता।",
+   "mr": "या रनमध्ये कापलेले एक कर्ज नंतर बंद किंवा निकाली काढले गेले, त्यामुळे रन पुन्हा उघडता येणार नाही."
+  },
+  {
+   "en": "This run is already approved. Reopen it before recalculating.",
+   "hi": "यह रन पहले ही स्वीकृत हो चुका है। फिर से गणना करने से पहले इसे दोबारा खोलें।",
+   "mr": "हा रन आधीच मंजूर झाला आहे. पुन्हा गणना करण्यापूर्वी तो पुन्हा उघडा."
+  },
+  {
+   "en": "Income tax rules are not set up: {error}",
+   "hi": "आयकर नियम सेट नहीं हैं: {error}",
+   "mr": "आयकर नियम सेट केलेले नाहीत: {error}"
+  },
+  {
+   "en": "Only a calculated run can be approved.",
+   "hi": "केवल गणना किया गया रन ही स्वीकृत किया जा सकता है।",
+   "mr": "फक्त गणना केलेला रन मंजूर करता येतो."
+  },
+  {
+   "en": "{count} employee(s) have unresolved issues. Fix them and recalculate.",
+   "hi": "{count} कर्मचारियों की समस्याएं अनसुलझी हैं। उन्हें ठीक करें और फिर से गणना करें।",
+   "mr": "{count} कर्मचाऱ्यांच्या समस्या अनिराकृत आहेत. त्या दुरुस्त करा आणि पुन्हा गणना करा."
+  },
+  {
+   "en": "There are no payslips to approve.",
+   "hi": "स्वीकृत करने के लिए कोई पेस्लिप नहीं है।",
+   "mr": "मंजूर करण्यासाठी पेस्लिप नाहीत."
+  },
+  {
+   "en": "Attendance, salary or employee data changed after calculation. Recalculate first.",
+   "hi": "गणना के बाद उपस्थिति, वेतन या कर्मचारी डेटा बदल गया है। पहले फिर से गणना करें।",
+   "mr": "गणनेनंतर उपस्थिती, पगार किंवा कर्मचारी डेटा बदलला आहे. आधी पुन्हा गणना करा."
+  },
+  {
+   "en": "Only an approved run can be reopened.",
+   "hi": "केवल स्वीकृत रन ही दोबारा खोला जा सकता है।",
+   "mr": "फक्त मंजूर रन पुन्हा उघडता येतो."
+  },
+  {
+   "en": "An approved settlement depends on this run. Reopen the settlement first.",
+   "hi": "एक स्वीकृत निपटान इस रन पर निर्भर है। पहले निपटान को दोबारा खोलें।",
+   "mr": "एक मंजूर समझोता या रनवर अवलंबून आहे. आधी समझोता पुन्हा उघडा."
+  },
+  {
+   "en": "Only an approved run can be locked.",
+   "hi": "केवल स्वीकृत रन ही लॉक किया जा सकता है।",
+   "mr": "फक्त मंजूर रन लॉक करता येतो."
+  },
+  {
+   "en": "A \"% of basic\" line needs exactly one basic component with a fixed or %-of-CTC amount.",
+   "hi": "\"मूल वेतन का %\" वाली पंक्ति के लिए ठीक एक मूल वेतन घटक चाहिए, जिसकी राशि निश्चित या CTC के % में हो।",
+   "mr": "\"मूळ पगाराचा %\" असलेल्या ओळीसाठी अगदी एक मूळ पगार घटक हवा, ज्याची रक्कम निश्चित किंवा CTC च्या % मध्ये असावी."
+  },
+  {
+   "en": "Only one component can be the balance of CTC.",
+   "hi": "केवल एक घटक ही CTC का शेष हो सकता है।",
+   "mr": "फक्त एकच घटक CTC ची शिल्लक असू शकतो."
+  },
+  {
+   "en": "Components total {total} which is more than monthly CTC {ctc}.",
+   "hi": "घटकों का कुल {total} है, जो मासिक CTC {ctc} से अधिक है।",
+   "mr": "घटकांची एकूण बेरीज {total} आहे, जी मासिक CTC {ctc} पेक्षा जास्त आहे."
+  },
+  {
+   "en": "Components total {total} but monthly CTC is {ctc}. Add a balance component.",
+   "hi": "घटकों का कुल {total} है लेकिन मासिक CTC {ctc} है। एक शेष घटक जोड़ें।",
+   "mr": "घटकांची एकूण बेरीज {total} आहे पण मासिक CTC {ctc} आहे. एक शिल्लक घटक जोडा."
+  },
+  {
+   "en": "No salary is effective on the exit date.",
+   "hi": "निकासी की तारीख पर कोई वेतन प्रभावी नहीं है।",
+   "mr": "बाहेर पडण्याच्या तारखेला कोणताही पगार लागू नाही."
+  },
+  {
+   "en": "Approve the {month} payroll run first; the final salary is paid through it.",
+   "hi": "पहले {month} का पेरोल रन स्वीकृत करें; अंतिम वेतन उसी के माध्यम से दिया जाता है।",
+   "mr": "आधी {month} चा पेरोल रन मंजूर करा; अंतिम पगार त्याद्वारे दिला जातो."
+  },
+  {
+   "en": "{employee} has no payslip in the {month} payroll run.",
+   "hi": "{month} के पेरोल रन में {employee} की कोई पेस्लिप नहीं है।",
+   "mr": "{month} च्या पेरोल रनमध्ये {employee} ची पेस्लिप नाही."
+  },
+  {
+   "en": "This settlement is already approved. Reopen it before recalculating.",
+   "hi": "यह निपटान पहले ही स्वीकृत हो चुका है। फिर से गणना करने से पहले इसे दोबारा खोलें।",
+   "mr": "हा समझोता आधीच मंजूर झाला आहे. पुन्हा गणना करण्यापूर्वी तो पुन्हा उघडा."
+  },
+  {
+   "en": "Set the employee exit date before calculating the settlement.",
+   "hi": "निपटान की गणना से पहले कर्मचारी की निकासी तिथि निर्धारित करें।",
+   "mr": "समझोत्याची गणना करण्यापूर्वी कर्मचाऱ्याची बाहेर पडण्याची तारीख निश्चित करा."
+  },
+  {
+   "en": "The exit date is before the joining date.",
+   "hi": "निकासी की तारीख नियुक्ति की तारीख से पहले है।",
+   "mr": "बाहेर पडण्याची तारीख रुजू होण्याच्या तारखेपूर्वी आहे."
+  },
+  {
+   "en": "Only a calculated settlement can be approved.",
+   "hi": "केवल गणना किया गया निपटान ही स्वीकृत किया जा सकता है।",
+   "mr": "फक्त गणना केलेला समझोता मंजूर करता येतो."
+  },
+  {
+   "en": "Employee, salary, leave, tax or payroll data changed after calculation. Recalculate first.",
+   "hi": "गणना के बाद कर्मचारी, वेतन, छुट्टी, कर या पेरोल डेटा बदल गया है। पहले फिर से गणना करें।",
+   "mr": "गणनेनंतर कर्मचारी, पगार, रजा, कर किंवा पेरोल डेटा बदलला आहे. आधी पुन्हा गणना करा."
+  },
+  {
+   "en": "Only an approved settlement can be reopened.",
+   "hi": "केवल स्वीकृत निपटान ही दोबारा खोला जा सकता है।",
+   "mr": "फक्त मंजूर समझोता पुन्हा उघडता येतो."
+  },
+  {
+   "en": "Only an approved settlement can be locked.",
+   "hi": "केवल स्वीकृत निपटान ही लॉक किया जा सकता है।",
+   "mr": "फक्त मंजूर समझोता लॉक करता येतो."
+  },
+  {
+   "en": "This settlement is already approved. Reopen it first.",
+   "hi": "यह निपटान पहले ही स्वीकृत हो चुका है। पहले इसे दोबारा खोलें।",
+   "mr": "हा समझोता आधीच मंजूर झाला आहे. आधी तो पुन्हा उघडा."
+  },
+  {
+   "en": "The verified amount must be between zero and the declared amount.",
+   "hi": "सत्यापित राशि शून्य और घोषित राशि के बीच होनी चाहिए।",
+   "mr": "सत्यापित रक्कम शून्य आणि घोषित रकमेच्या दरम्यान असली पाहिजे."
+  },
+  {
+   "en": "Give a reason for rejecting this declaration.",
+   "hi": "इस घोषणा को अस्वीकार करने का कारण बताएं।",
+   "mr": "ही घोषणा नाकारण्याचे कारण द्या."
+  },
+  {
+   "en": "This declaration is already pending.",
+   "hi": "यह घोषणा पहले से लंबित है।",
+   "mr": "ही घोषणा आधीच प्रलंबित आहे."
+  },
+  {
+   "en": "Payroll is already approved for this tax year; the regime can no longer change.",
+   "hi": "इस कर वर्ष का पेरोल पहले ही स्वीकृत हो चुका है; कर व्यवस्था अब नहीं बदली जा सकती।",
+   "mr": "या कर वर्षाचा पेरोल आधीच मंजूर झाला आहे; कर प्रणाली आता बदलता येणार नाही."
+  },
+  {
+   "en": "Arrears for the salary revision from {date} are out of date. Open Arrears and calculate them again.",
+   "hi": "{date} से प्रभावी वेतन संशोधन का बकाया पुराना हो चुका है। बकाया खोलकर फिर से गणना करें।",
+   "mr": "{date} पासून लागू वेतन सुधारणेची थकबाकी जुनी झाली आहे. थकबाकी उघडून पुन्हा गणना करा."
+  },
+  {
+   "en": "Arrears changed after the settlement was calculated. Recalculate first.",
+   "hi": "निपटान की गणना के बाद बकाया बदल गया है। पहले फिर से गणना करें।",
+   "mr": "समझोत्याची गणना केल्यानंतर थकबाकी बदलली आहे. आधी पुन्हा गणना करा."
+  },
+  {
+   "en": "Your session has ended. Please sign in again.",
+   "hi": "आपका सत्र समाप्त हो गया है। कृपया फिर से साइन इन करें।",
+   "mr": "तुमचे सत्र संपले आहे. कृपया पुन्हा साइन इन करा."
+  },
+  {
+   "en": "month is required as YYYY-MM.",
+   "hi": "महीना YYYY-MM प्रारूप में आवश्यक है।",
+   "mr": "महिना YYYY-MM स्वरूपात आवश्यक आहे."
+  },
+  {
+   "en": "No approved settlement with an amount to pay for {month}.",
+   "hi": "{month} के लिए भुगतान योग्य राशि वाला कोई स्वीकृत निपटान नहीं है।",
+   "mr": "{month} साठी देय रक्कम असलेला कोणताही मंजूर हिशोब नाही."
+  }
+ ]
+}

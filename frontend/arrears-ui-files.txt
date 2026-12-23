@@ -1,0 +1,1000 @@
+
+===== src\app\(app)\bonus\page.tsx =====
+"use client";
+
+import { StatutoryBonus } from "@/components/statutory-bonus";
+
+export default function BonusRoute() {
+  return <StatutoryBonus />;
+}
+
+===== src\components\audit-log.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { describeError } from "@/lib/errors";
+import { dateTime, monthLabel } from "@/lib/month";
+
+type Entry = {
+  id: number | string;
+  created_at: string;
+  username: string;
+  role: string;
+  action: string;
+  run_ref: number | null;
+  run_month: string | null;
+  payslip_ref: number | null;
+  employee_code: string;
+  detail?: string;
+  record_count: number;
+  file_name: string;
+  sha256: string;
+  ip_address: string | null;
+};
+
+const ACTIONS = [
+  "payslip_pdf", "payslips_zip", "bank_file", "salary_register", "run_approved", "run_reopened", "run_locked",
+  "pf_ecr", "esi_return", "pt_challan", "tds_return", "variance_report", "settlement_approved",
+  "settlement_reopened", "settlement_locked", "notice_waiver", "settlement_pdf", "settlement_bank",
+  "decl_verified", "decl_rejected", "decl_unverified", "regime_changed",
+  "user_created", "user_updated", "user_activated", "user_deactivated", "user_password_reset",
+  "adjustment_added", "adjustment_changed", "adjustment_removed",
+  "loan_created", "loan_changed", "loan_approved", "loan_cancelled", "loan_emi_skipped", "loan_closed",
+  "bonus_calculated", "bonus_line_changed", "bonus_posted", "bonus_deleted",
+  "lwf_rule_added", "lwf_rule_changed", "lwf_rule_removed", "lwf_statement",
+];
+const LIMIT = 200;
+
+export function AuditLog() {
+  const t = useTranslations("audit");
+  const [action, setAction] = useState("");
+  const list = useQuery({
+    queryKey: ["audit/logs", action],
+    queryFn: () => api<Entry[]>(action ? `audit/logs?action=${action}` : "audit/logs"),
+  });
+  const known = new Set(ACTIONS);
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>{t("title")}</CardTitle>
+        <NativeSelect aria-label={t("action")} value={action} onChange={(e) => setAction(e.target.value)}>
+          <option value="">{t("allActions")}</option>
+          {ACTIONS.map((a) => (
+            <option key={a} value={a}>
+              {t(`actions.${a}`)}
+            </option>
+          ))}
+        </NativeSelect>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">{t("hint", { limit: LIMIT })}</p>
+        {list.isPending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : list.isError ? (
+          <p className="text-sm text-destructive">{describeError(list.error)}</p>
+        ) : list.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("none")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("when")}</TableHead>
+                <TableHead>{t("user")}</TableHead>
+                <TableHead>{t("action")}</TableHead>
+                <TableHead>{t("about")}</TableHead>
+                <TableHead className="text-right">{t("records")}</TableHead>
+                <TableHead>{t("file")}</TableHead>
+                <TableHead>{t("ip")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.data.slice(0, LIMIT).map((e) => (
+                <TableRow key={e.id}>
+                  <TableCell className="whitespace-nowrap">{dateTime(e.created_at)}</TableCell>
+                  <TableCell>
+                    {e.username} <span className="text-xs text-muted-foreground">({e.role})</span>
+                  </TableCell>
+                  <TableCell>{known.has(e.action) ? t(`actions.${e.action}`) : e.action}</TableCell>
+                  <TableCell>
+                    {[e.run_month ? monthLabel(e.run_month) : "", e.employee_code].filter(Boolean).join(", ") || "-"}
+                    {e.detail && <span className="block text-xs text-muted-foreground">{e.detail}</span>}
+                  </TableCell>
+                  <TableCell className="text-right">{e.record_count || "-"}</TableCell>
+                  <TableCell className="max-w-48">
+                    <span className="block truncate">{e.file_name || "-"}</span>
+                    {e.sha256 && (
+                      <span className="block truncate font-mono text-xs text-muted-foreground" title={e.sha256}>
+                        {e.sha256.slice(0, 16)}...
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>{e.ip_address ?? "-"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+===== src\components\statutory-bonus.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { api } from "@/lib/api";
+import { useRemove, useSave } from "@/lib/crud";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import type { Id } from "@/lib/models";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { BonusLine, BonusRun } from "@/lib/payroll-types";
+import { MONEY_RE } from "@/lib/tax";
+import { useMe } from "@/lib/use-me";
+
+const PATH = "payroll/bonus";
+
+const positive = (v: string) => Number(v) > 0;
+const schema = z.object({
+  fy_start: z.string().trim().regex(/^\d{4}$/),
+  pay_month: z.string().min(1),
+  rate: z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/).refine((v) => Number(v) >= 8.33 && Number(v) <= 20),
+  wage_ceiling: z.string().trim().regex(MONEY_RE).refine(positive),
+  eligibility_limit: z.string().trim().regex(MONEY_RE).refine(positive),
+  min_days: z.string().trim().regex(/^\d{1,3}$/).refine((v) => Number(v) >= 1 && Number(v) <= 366),
+});
+type Values = z.infer<typeof schema>;
+
+const fyNow = () => {
+  const d = new Date();
+  return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+};
+const emptyValues = (): Values => {
+  const fy = fyNow();
+  return { fy_start: String(fy), pay_month: `${fy + 1}-03`, rate: "8.33", wage_ceiling: "7000", eligibility_limit: "21000", min_days: "30" };
+};
+
+const lineSchema = z.object({ amount: z.string().trim().regex(MONEY_RE), included: z.boolean() });
+type LineValues = z.infer<typeof lineSchema>;
+
+type Confirm = "calculate" | "post" | "delete";
+
+function StatusBadge({ status }: { status: string }) {
+  const t = useTranslations("bonus");
+  return <Badge variant={status === "posted" ? "secondary" : "outline"}>{t(`statuses.${status}`)}</Badge>;
+}
+
+export function StatutoryBonus() {
+  const t = useTranslations("bonus");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canPrepare = me?.role === "company_admin" || me?.role === "hr";
+  const canApprove = me?.role === "company_admin" || me?.role === "finance";
+  const save = useSave<BonusRun>(PATH);
+  const remove = useRemove(PATH);
+
+  const list = useQuery({ queryKey: [PATH, "list"], queryFn: () => api<BonusRun[]>(PATH) });
+  const [viewId, setViewId] = useState<Id | null>(null);
+  const detail = useQuery({
+    queryKey: [PATH, "detail", viewId],
+    enabled: viewId !== null,
+    queryFn: () => api<BonusRun>(`${PATH}/${viewId}`),
+  });
+  const run = viewId !== null ? detail.data ?? null : null;
+
+  const [creating, setCreating] = useState(false);
+  const [editLine, setEditLine] = useState<BonusLine | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: emptyValues() });
+  const errors = form.formState.errors;
+  const lineForm = useForm<LineValues>({ resolver: zodResolver(lineSchema), defaultValues: { amount: "", included: true } });
+  const req = c("required");
+
+  function refresh() {
+    qc.invalidateQueries({ queryKey: [PATH] });
+    qc.invalidateQueries({ queryKey: ["payroll/adjustments"] });   // posting makes Bonus adjustments
+    qc.invalidateQueries({ queryKey: ["payroll/runs"] });          // and sends that month's calculated run back to draft
+  }
+
+  const act = useMutation({
+    mutationFn: ({ id, path, method, body }: { id: Id; path: string; method: "POST" | "PATCH"; body?: Record<string, unknown> }) =>
+      api<BonusRun>(`${PATH}/${id}/${path}`, { method, json: body ?? {} }),
+    onSuccess: refresh,
+  });
+
+  function openCreate() {
+    form.reset(emptyValues());
+    setCreating(true);
+  }
+
+  async function onCreate(v: Values) {
+    try {
+      await save.mutateAsync({
+        data: {
+          fy_start: Number(v.fy_start),
+          pay_month: `${v.pay_month}-01`,
+          rate: v.rate,
+          wage_ceiling: v.wage_ceiling,
+          eligibility_limit: v.eligibility_limit,
+          min_days: Number(v.min_days),
+        },
+      });
+      toast.success(c("saved"));
+      setCreating(false);
+      refresh();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  async function runConfirm() {
+    if (!run || !confirm) return;
+    try {
+      if (confirm === "delete") {
+        await remove.mutateAsync(run.id);
+        setViewId(null);
+        refresh();
+      } else {
+        await act.mutateAsync({ id: run.id, path: confirm === "post" ? "post" : "calculate", method: "POST" });
+      }
+      toast.success(t(`done.${confirm}`));
+      setConfirm(null);
+    } catch (e) {
+      toast.error(describeError(e));
+      setConfirm(null);
+    }
+  }
+
+  async function toggleIncluded(line: BonusLine, included: boolean) {
+    if (!run) return;
+    try {
+      await act.mutateAsync({ id: run.id, path: `lines/${line.id}`, method: "PATCH", body: { included } });
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  function openLine(line: BonusLine) {
+    lineForm.reset({ amount: line.amount, included: line.included });
+    setEditLine(line);
+  }
+
+  async function onSaveLine(v: LineValues) {
+    if (!run || !editLine) return;
+    try {
+      await act.mutateAsync({ id: run.id, path: `lines/${editLine.id}`, method: "PATCH", body: { amount: v.amount, included: v.included } });
+      toast.success(t("done.line"));
+      setEditLine(null);
+    } catch (e) {
+      handleSaveError(lineForm, e);
+    }
+  }
+
+  const rows = list.data ?? [];
+  const lines = run?.lines ?? [];
+  const editable = !!run && run.status === "calculated" && canPrepare;
+  const maxFor = (l: BonusLine) => ((Number(l.wage_base) * 20) / 100).toFixed(2);
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          {canPrepare && (
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="size-4" />
+              {t("add")}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("financialYear")}</TableHead>
+                  <TableHead>{t("payMonth")}</TableHead>
+                  <TableHead className="text-right">{t("rate")}</TableHead>
+                  <TableHead className="text-right">{t("payable")}</TableHead>
+                  <TableHead className="text-right">{t("total")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead className="w-16 text-right">{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">{r.fy_label}</TableCell>
+                    <TableCell>{monthLabel(r.pay_month)}</TableCell>
+                    <TableCell className="text-right">{r.rate}%</TableCell>
+                    <TableCell className="text-right">
+                      {r.payable_count} / {r.line_count}
+                    </TableCell>
+                    <TableCell className="text-right">{money(r.total_amount)}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={r.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" aria-label={t("view")} onClick={() => setViewId(r.id)}>
+                        <Eye className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={viewId !== null} onOpenChange={(o) => !o && setViewId(null)}>
+        <DialogContent className="sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>
+              {t("detailTitle")}
+              {run ? ` - ${run.fy_label}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          {detail.isPending ? (
+            <Skeleton className="h-40 w-full" />
+          ) : detail.isError ? (
+            <p className="text-sm text-destructive">{describeError(detail.error)}</p>
+          ) : run ? (
+            <div className="max-h-[65vh] space-y-3 overflow-y-auto">
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge status={run.status} />
+                <span className="text-sm">
+                  {t("payMonth")}: <span className="font-medium">{monthLabel(run.pay_month)}</span>
+                </span>
+                <span className="text-sm">
+                  {t("payable")}: <span className="font-medium">{run.payable_count}</span> | {t("total")}:{" "}
+                  <span className="font-medium">{money(run.total_amount)}</span>
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("rules", { rate: run.rate, ceiling: money(run.wage_ceiling), limit: money(run.eligibility_limit), days: run.min_days })}
+              </p>
+              {run.status === "posted" && <p className="text-sm">{t("postedHint")}</p>}
+              {run.status === "draft" || lines.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{run.status === "draft" ? t("notCalculated") : t("noLines")}</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("employee")}</TableHead>
+                      <TableHead className="text-right">{t("monthsCounted")}</TableHead>
+                      <TableHead className="text-right">{t("paidDays")}</TableHead>
+                      <TableHead className="text-right">{t("wageBase")}</TableHead>
+                      <TableHead className="text-right">{t("calculated")}</TableHead>
+                      <TableHead className="text-right">{t("amount")}</TableHead>
+                      <TableHead>{t("included")}</TableHead>
+                      <TableHead>{t("reason")}</TableHead>
+                      {editable && <TableHead className="w-12" />}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {lines.map((l) => (
+                      <TableRow key={l.id} className={l.included ? "" : "text-muted-foreground"}>
+                        <TableCell className="font-medium">
+                          {l.employee_code} {l.employee_name}
+                        </TableCell>
+                        <TableCell className="text-right">{l.months_counted}</TableCell>
+                        <TableCell className="text-right">{l.paid_days}</TableCell>
+                        <TableCell className="text-right">{money(l.wage_base)}</TableCell>
+                        <TableCell className="text-right">{money(l.calculated_amount)}</TableCell>
+                        <TableCell className="text-right">{money(l.amount)}</TableCell>
+                        <TableCell>
+                          <input
+                            type="checkbox"
+                            className="size-4"
+                            aria-label={t("included")}
+                            checked={l.included}
+                            disabled={!editable || act.isPending}
+                            onChange={(e) => toggleIncluded(l, e.target.checked)}
+                          />
+                        </TableCell>
+                        <TableCell className="max-w-56 text-xs">{l.reason || "-"}</TableCell>
+                        {editable && (
+                          <TableCell className="text-right">
+                            <Button variant="ghost" size="sm" aria-label={t("editLine")} onClick={() => openLine(l)}>
+                              <Pencil className="size-4" />
+                            </Button>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          ) : null}
+          {run && (
+            <DialogFooter className="flex-wrap">
+              {run.status !== "posted" && canPrepare && (
+                <Button variant="outline" onClick={() => setConfirm("calculate")}>
+                  {run.status === "draft" ? t("actions.calculate") : t("actions.recalculate")}
+                </Button>
+              )}
+              {run.status === "calculated" && canApprove && run.payable_count > 0 && (
+                <Button onClick={() => setConfirm("post")}>{t("actions.post")}</Button>
+              )}
+              {run.status !== "posted" && canPrepare && (
+                <Button variant="destructive" onClick={() => setConfirm("delete")}>
+                  <Trash2 className="size-4" />
+                  {t("actions.delete")}
+                </Button>
+              )}
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={creating} onOpenChange={(o) => !o && setCreating(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("addTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onCreate)} className="space-y-4" noValidate>
+            <FormField id="bn-fy" label={t("fy")} hint={t("fyHint")} error={fieldError(errors.fy_start, req, t("invalidYear"))}>
+              <Input id="bn-fy" inputMode="numeric" {...form.register("fy_start")} />
+            </FormField>
+            <FormField id="bn-month" label={t("payMonth")} hint={t("payMonthHint")} error={fieldError(errors.pay_month, req)}>
+              <Input id="bn-month" type="month" {...form.register("pay_month")} />
+            </FormField>
+            <FormField id="bn-rate" label={t("rate")} hint={t("rateHint")} error={fieldError(errors.rate, req, t("invalidRate"))}>
+              <Input id="bn-rate" inputMode="decimal" {...form.register("rate")} />
+            </FormField>
+            <FormField id="bn-ceiling" label={t("ceiling")} hint={t("ceilingHint")} error={fieldError(errors.wage_ceiling, req, t("invalidAmount"))}>
+              <Input id="bn-ceiling" inputMode="decimal" {...form.register("wage_ceiling")} />
+            </FormField>
+            <FormField id="bn-limit" label={t("limit")} hint={t("limitHint")} error={fieldError(errors.eligibility_limit, req, t("invalidAmount"))}>
+              <Input id="bn-limit" inputMode="decimal" {...form.register("eligibility_limit")} />
+            </FormField>
+            <FormField id="bn-days" label={t("minDays")} hint={t("minDaysHint")} error={fieldError(errors.min_days, req, t("invalidDays"))}>
+              <Input id="bn-days" inputMode="numeric" {...form.register("min_days")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreating(false)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editLine !== null} onOpenChange={(o) => !o && setEditLine(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("editLine")}</DialogTitle>
+          </DialogHeader>
+          {editLine && (
+            <form onSubmit={lineForm.handleSubmit(onSaveLine)} className="space-y-4" noValidate>
+              <p className="text-sm font-medium">
+                {editLine.employee_code} {editLine.employee_name}
+              </p>
+              <FormField
+                id="bl-amount"
+                label={t("amount")}
+                hint={t("editLineHint", { max: money(maxFor(editLine)) })}
+                error={fieldError(lineForm.formState.errors.amount, req, t("invalidAmount"))}
+              >
+                <Input id="bl-amount" inputMode="decimal" {...lineForm.register("amount")} />
+              </FormField>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4" {...lineForm.register("included")} />
+                {t("included")}
+              </label>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEditLine(null)}>
+                  {c("cancel")}
+                </Button>
+                <Button type="submit" disabled={lineForm.formState.isSubmitting}>
+                  {c("save")}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
+        <DialogContent>
+          {run && confirm && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t(`confirm.${confirm}.title`)}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm">
+                {confirm === "calculate" && run.status === "calculated"
+                  ? t("confirm.calculate.textAgain")
+                  : t(`confirm.${confirm}.text`, {
+                      year: run.fy_label,
+                      count: run.payable_count,
+                      amount: money(run.total_amount),
+                      month: monthLabel(run.pay_month),
+                    })}
+              </p>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setConfirm(null)}>
+                  {t("back")}
+                </Button>
+                <Button
+                  variant={confirm === "delete" ? "destructive" : "default"}
+                  onClick={runConfirm}
+                  disabled={act.isPending || remove.isPending}
+                >
+                  {confirm === "calculate" ? t("actions.calculate") : confirm === "post" ? t("actions.post") : t("actions.delete")}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\lib\models.ts =====
+export type Id = number | string;
+
+export type NamedItem = { id: Id; name: string };
+
+export type Company = {
+  id: Id;
+  name: string;
+  legal_name: string;
+  pan: string;
+  tan: string;
+  pf_code: string;
+  esi_code: string;
+  state: string;
+  address: string;
+  is_active: boolean;
+};
+
+export type Branch = {
+  id: Id;
+  name: string;
+  state: string;
+  pt_registration_number: string;
+  address: string;
+  is_active: boolean;
+};
+
+export type Employee = {
+  id: Id;
+  user: Id | null;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  gender: string;
+  date_of_birth: string;
+  date_of_joining: string;
+  date_of_exit: string | null;
+  status: string;
+  branch: Id;
+  department: Id | null;
+  designation: Id | null;
+  email: string;
+  phone: string;
+  tax_regime: string;
+  pan: string;
+  aadhaar_last4: string;
+  uan: string;
+  pf_number: string;
+  esi_number: string;
+  pf_applicable: boolean;
+  esi_applicable: boolean;
+  pt_applicable: boolean;
+  pf_on_full_wages: boolean;
+  bank_name: string;
+  account_number: string;
+  ifsc: string;
+  work_state: string;
+};
+
+===== src\lib\nav.ts =====
+import {
+  Banknote,
+  Building2,
+  CalendarCheck,
+  FileBarChart,
+  FileText,
+  KeyRound,
+  LayoutDashboard,
+  Receipt,
+  ScrollText,
+  UserCog,
+  UserMinus,
+  Users,
+  Wallet,
+  Coins,
+  Gift,
+  Landmark,
+  type LucideIcon,
+} from "lucide-react";
+import type { Role } from "@/lib/types";
+
+export type NavItem = {
+  key: string; // label is messages: nav.<key>
+  href: string;
+  icon: LucideIcon;
+  roles: Role[];
+};
+
+const ALL: Role[] = ["company_admin", "hr", "finance", "employee"];
+const STAFF: Role[] = ["company_admin", "hr"];
+const MONEY: Role[] = ["company_admin", "hr", "finance"];
+
+export const NAV_ITEMS: NavItem[] = [
+  { key: "dashboard", href: "/", icon: LayoutDashboard, roles: ALL },
+  { key: "organisation", href: "/organisation", icon: Building2, roles: STAFF },
+  { key: "employees", href: "/employees", icon: Users, roles: STAFF },
+  { key: "salary", href: "/salary", icon: Wallet, roles: STAFF },
+  { key: "attendance", href: "/attendance", icon: CalendarCheck, roles: STAFF },
+  { key: "payroll", href: "/payroll", icon: Banknote, roles: MONEY },
+  { key: "payslips", href: "/payslips", icon: FileText, roles: MONEY },
+  { key: "tax", href: "/tax", icon: Receipt, roles: MONEY },
+  { key: "settlements", href: "/settlements", icon: UserMinus, roles: MONEY },
+  { key: "loans", href: "/loans", icon: Coins, roles: MONEY },
+  { key: "bonus", href: "/bonus", icon: Gift, roles: MONEY },
+  { key: "lwf", href: "/lwf", icon: Landmark, roles: MONEY },
+  { key: "reports", href: "/reports", icon: FileBarChart, roles: MONEY },
+  { key: "audit", href: "/audit", icon: ScrollText, roles: ["company_admin"] },
+  { key: "users", href: "/users", icon: UserCog, roles: ["company_admin"] },
+  { key: "myLeave", href: "/attendance", icon: CalendarCheck, roles: ["employee"] },
+  { key: "myPayslips", href: "/my/payslips", icon: FileText, roles: ["employee"] },
+  { key: "myTax", href: "/my/tax", icon: Receipt, roles: ["employee"] },
+  { key: "mySettlement", href: "/my/settlement", icon: UserMinus, roles: ["employee"] },
+  { key: "myLoans", href: "/my/loans", icon: Coins, roles: ["employee"] },
+  { key: "account", href: "/account", icon: KeyRound, roles: ALL },
+];
+
+export function menuFor(role: Role): NavItem[] {
+  return NAV_ITEMS.filter((item) => item.roles.includes(role));
+}
+
+export function isActive(pathname: string, href: string): boolean {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
+===== src\lib\payroll-types.ts =====
+import type { Id } from "@/lib/models";
+
+export type RunTotals = {
+  payslips: number;
+  gross: string | null;
+  deductions: string | null;
+  net: string | null;
+  employer_contributions: string | null;
+};
+
+export type PayrollRun = {
+  id: Id;
+  month: string; // first day of the month
+  status: string; // draft, calculated, approved, locked
+  issues: unknown[]; // blocking problems; shape is shown as text
+  calculated_at: string | null;
+  approved_at: string | null;
+  locked_at: string | null;
+  totals: RunTotals;
+};
+
+export type PayslipLine = {
+  kind: string; // earning, deduction, employer
+  code: string;
+  name: string;
+  amount: string;
+  note: string;
+};
+
+export type Payslip = {
+  id: Id;
+  run: Id;
+  month: string;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  month_days: number;
+  paid_days: string;
+  lop_days: string;
+  gross_earnings: string;
+  total_deductions: string;
+  net_pay: string;
+  employer_contributions: string;
+  warnings: unknown[];
+  lines: PayslipLine[];
+};
+export type PayrollAdjustment = {
+  id: Id;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  month: string; // first day of the month
+  kind: string; // bonus, arrears, overtime, reimbursement, other_earning, advance_recovery, other_deduction
+  amount: string;
+  is_taxable: boolean;
+  note: string;
+};
+
+export type LoanInstallment = {
+  id: Id;
+  month: string; // first day of the month
+  amount: string;
+  status: string; // scheduled, deducted, skipped, settled
+  skip_reason: string;
+};
+
+export type Loan = {
+  id: Id;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  kind: string; // loan, advance
+  principal: string;
+  installments: number;
+  start_month: string; // first day of the month of the first EMI
+  purpose: string;
+  status: string; // draft, approved, closed, cancelled
+  approved_at: string | null;
+  closed_at: string | null;
+  close_note: string;
+  emi: string;
+  outstanding: string;
+  recovered: string;
+  schedule: LoanInstallment[];
+};
+
+export type BonusLine = {
+  id: Id;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  months_counted: number;
+  paid_days: string;
+  wage_base: string;
+  calculated_amount: string;
+  amount: string;
+  included: boolean;
+  reason: string;
+};
+
+export type BonusRun = {
+  id: Id;
+  fy_start: number; // 2026 means April 2026 to March 2027
+  fy_label: string;
+  pay_month: string; // first day of the month
+  rate: string;
+  wage_ceiling: string;
+  eligibility_limit: string;
+  min_days: number;
+  status: string; // draft, calculated, posted
+  calculated_at: string | null;
+  posted_at: string | null;
+  line_count: number;
+  payable_count: number;
+  total_amount: string;
+  lines?: BonusLine[]; // only in the detail
+};
+
+export type LwfRule = {
+  id: Id;
+  state: string;
+  employee_amount: string;
+  employer_amount: string;
+  months: number[]; // calendar months (1 to 12) in which LWF is deducted
+  wage_above: string; // exclusive lower limit of the monthly gross
+  wage_up_to: string | null; // inclusive upper limit; null = none
+  effective_from: string;
+  effective_to: string | null;
+  source: string;
+};
+
+
+===== src\lib\roles.ts =====
+import type { Role } from "@/lib/types";
+
+// Mirrors backend CanManage: everyone in the company reads; only admin and HR write.
+export function canManage(role: Role): boolean {
+  return role === "company_admin" || role === "hr";
+}
+
+===== messages en: bonus + nav + audit.actions =====
+{
+    "title":  "Statutory bonus",
+    "hint":  "A yearly run under the Payment of Bonus Act. It works out each employee\u0027s bonus from the approved payslips of the financial year, then posts it as taxable Bonus adjustments in the month you choose. HR prepares, Finance posts.",
+    "add":  "New bonus run",
+    "addTitle":  "New statutory bonus run",
+    "fy":  "Financial year starting in",
+    "fyHint":  "2026 means April 2026 to March 2027.",
+    "payMonth":  "Pay in month",
+    "payMonthHint":  "A month whose payroll is not yet approved.",
+    "rate":  "Bonus rate (%)",
+    "rateHint":  "Between 8.33% and 20%.",
+    "ceiling":  "Monthly wage ceiling",
+    "ceilingHint":  "Bonus is worked out on basic + DA up to this amount a month (the Act\u0027s usual ceiling is 7,000, or the state minimum wage if higher).",
+    "limit":  "Monthly eligibility limit",
+    "limitHint":  "Months in which basic + DA is above this are not counted (the Act\u0027s limit is 21,000).",
+    "minDays":  "Minimum paid days",
+    "minDaysHint":  "An employee with fewer paid days in the year gets no bonus (the Act requires 30).",
+    "financialYear":  "Financial year",
+    "status":  "Status",
+    "statuses":  {
+                     "draft":  "Not calculated",
+                     "calculated":  "Calculated",
+                     "posted":  "Posted"
+                 },
+    "payable":  "Payable",
+    "total":  "Total",
+    "none":  "No bonus runs yet.",
+    "view":  "Open",
+    "detailTitle":  "Statutory bonus run",
+    "rules":  "Rate {rate}%, wage ceiling {ceiling} a month, eligible up to {limit} a month, at least {days} paid days.",
+    "lines":  "Employees",
+    "employee":  "Employee",
+    "monthsCounted":  "Months counted",
+    "paidDays":  "Paid days",
+    "wageBase":  "Wages counted",
+    "calculated":  "Calculated",
+    "amount":  "Bonus to pay",
+    "included":  "Pay",
+    "reason":  "Note",
+    "editLine":  "Change bonus",
+    "editLineHint":  "Up to {max} (20% of the wages counted).",
+    "notCalculated":  "Not calculated yet. Calculate to work out the bonus from the approved payslips.",
+    "noLines":  "No employees found.",
+    "postedHint":  "Posted. The Bonus adjustments are in Payroll \u003e Adjustments for the payment month.",
+    "back":  "Back",
+    "actions":  {
+                    "calculate":  "Calculate",
+                    "recalculate":  "Calculate again",
+                    "post":  "Post bonus",
+                    "delete":  "Delete run"
+                },
+    "confirm":  {
+                    "calculate":  {
+                                      "title":  "Calculate bonus",
+                                      "text":  "Work out the bonus for FY {year} from the approved payslips?",
+                                      "textAgain":  "Calculate again? This replaces the current lines, including any changes made to them."
+                                  },
+                    "post":  {
+                                 "title":  "Post bonus",
+                                 "text":  "Post {count} Bonus adjustments totalling {amount} in {month}? They are taxable, and the calculated payroll run for that month goes back to draft. This can be done only once for the year."
+                             },
+                    "delete":  {
+                                   "title":  "Delete bonus run",
+                                   "text":  "Delete the bonus run for FY {year}? Its lines are lost."
+                               }
+                },
+    "done":  {
+                 "calculate":  "Bonus calculated",
+                 "post":  "Bonus posted",
+                 "delete":  "Bonus run deleted",
+                 "line":  "Saved"
+             },
+    "invalidYear":  "Enter a four-digit year, like 2026.",
+    "invalidRate":  "Enter a rate from 8.33 to 20.",
+    "invalidAmount":  "Enter a valid amount greater than zero.",
+    "invalidDays":  "Enter a whole number from 1 to 366."
+}
+{
+    "dashboard":  "Dashboard",
+    "organisation":  "Company and branches",
+    "employees":  "Employees",
+    "salary":  "Salary",
+    "attendance":  "Attendance",
+    "payroll":  "Payroll runs",
+    "tax":  "Tax",
+    "settlements":  "Settlements",
+    "reports":  "Reports",
+    "audit":  "Audit log",
+    "myPayslips":  "My payslips",
+    "myTax":  "My tax",
+    "payslips":  "Payslips",
+    "myLeave":  "My leave",
+    "users":  "Users",
+    "mySettlement":  "My settlement",
+    "account":  "My account",
+    "loans":  "Loans",
+    "myLoans":  "My loans",
+    "bonus":  "Statutory bonus",
+    "lwf":  "Labour welfare fund"
+}
+{
+    "title":  "Audit log",
+    "hint":  "Latest {limit} entries. Use the filter to narrow down. Entries cannot be changed or deleted.",
+    "none":  "No audit entries.",
+    "action":  "Action",
+    "allActions":  "All actions",
+    "when":  "When",
+    "user":  "User",
+    "about":  "About",
+    "records":  "Records",
+    "file":  "File and SHA-256",
+    "ip":  "IP address",
+    "actions":  {
+                    "payslip_pdf":  "Payslip PDF downloaded",
+                    "payslips_zip":  "Payslips ZIP downloaded",
+                    "bank_file":  "Bank file downloaded",
+                    "salary_register":  "Salary register downloaded",
+                    "run_approved":  "Payroll run approved",
+                    "run_reopened":  "Payroll run reopened",
+                    "run_locked":  "Payroll run locked",
+                    "pf_ecr":  "PF ECR downloaded",
+                    "esi_return":  "ESI return downloaded",
+                    "pt_challan":  "PT challan data downloaded",
+                    "tds_return":  "TDS return data downloaded",
+                    "variance_report":  "Variance report downloaded",
+                    "settlement_approved":  "Settlement approved",
+                    "settlement_reopened":  "Settlement reopened",
+                    "settlement_locked":  "Settlement locked",
+                    "notice_waiver":  "Notice recovery waived or restored",
+                    "settlement_pdf":  "Settlement statement downloaded",
+                    "settlement_bank":  "Settlement bank file downloaded",
+                    "decl_verified":  "Tax declaration verified",
+                    "decl_rejected":  "Tax declaration rejected",
+                    "decl_unverified":  "Tax declaration reopened",
+                    "regime_changed":  "Tax regime changed",
+                    "user_created":  "User created",
+                    "user_updated":  "User changed",
+                    "user_activated":  "User activated",
+                    "user_deactivated":  "User deactivated",
+                    "user_password_reset":  "User password reset",
+                    "adjustment_added":  "Payroll adjustment added",
+                    "adjustment_changed":  "Payroll adjustment changed",
+                    "adjustment_removed":  "Payroll adjustment removed",
+                    "loan_created":  "Loan created",
+                    "loan_changed":  "Loan changed",
+                    "loan_approved":  "Loan approved",
+                    "loan_cancelled":  "Loan cancelled",
+                    "loan_emi_skipped":  "Loan EMI skipped",
+                    "loan_closed":  "Loan closed",
+                    "bonus_calculated":  "Statutory bonus calculated",
+                    "bonus_line_changed":  "Statutory bonus line changed",
+                    "bonus_posted":  "Statutory bonus posted",
+                    "bonus_deleted":  "Statutory bonus run deleted",
+                    "lwf_rule_added":  "LWF rule added",
+                    "lwf_rule_changed":  "LWF rule changed",
+                    "lwf_rule_removed":  "LWF rule removed",
+                    "lwf_statement":  "LWF statement downloaded"
+                }
+}

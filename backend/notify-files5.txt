@@ -1,0 +1,268 @@
+﻿
+=== company-tab.tsx ===
+1: "use client";
+2: 
+3: import { useForm } from "react-hook-form";
+4: import { zodResolver } from "@hookform/resolvers/zod";
+5: import { z } from "zod";
+6: import { toast } from "sonner";
+7: import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+8: import { useTranslations } from "next-intl";
+9: import { Button } from "@/components/ui/button";
+10: import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+11: import { Input } from "@/components/ui/input";
+12: import { Skeleton } from "@/components/ui/skeleton";
+13: import { Textarea } from "@/components/ui/textarea";
+14: import { FormField } from "@/components/form-field";
+15: import { NativeSelect } from "@/components/native-select";
+16: import { api } from "@/lib/api";
+17: import { useChoices } from "@/lib/choices";
+18: import { describeError } from "@/lib/errors";
+19: import { fieldError, handleSaveError } from "@/lib/form";
+20: import type { Company } from "@/lib/models";
+21: import { canManage } from "@/lib/roles";
+22: import { useMe } from "@/lib/use-me";
+23: 
+24: const schema = z.object({
+25:   name: z.string().trim().min(1),
+26:   legal_name: z.string().trim().min(1),
+27:   pan: z.string().trim(),
+28:   tan: z.string().trim(),
+29:   pf_code: z.string().trim(),
+30:   esi_code: z.string().trim(),
+31:   state: z.string().min(1),
+32:   address: z.string().trim(),
+33:   overtime_multiplier: z
+34:     .string()
+35:     .trim()
+36:     .regex(/^\d(\.\d{1,2})?$/)
+37:     .refine((v) => Number(v) >= 1 && Number(v) <= 5),
+38:   // loan policy: empty = no limit; ranges are checked in onSubmit so the messages are translated
+39:   loan_max_amount: z.string().trim().regex(/^(\d{1,10}(\.\d{1,2})?)?$/),
+40:   advance_max_amount: z.string().trim().regex(/^(\d{1,10}(\.\d{1,2})?)?$/),
+41:   loan_max_emi_percent: z.string().trim().regex(/^(\d{1,3}(\.\d{1,2})?)?$/),
+42:   loan_one_at_a_time: z.boolean(),
+43: });
+44: type Values = z.infer<typeof schema>;
+45: 
+46: function toValues(c: Company): Values {
+47:   return {
+48:     name: c.name,
+49:     legal_name: c.legal_name,
+50:     pan: c.pan,
+51:     tan: c.tan,
+52:     pf_code: c.pf_code,
+53:     esi_code: c.esi_code,
+54:     state: c.state,
+55:     address: c.address,
+56:     overtime_multiplier: c.overtime_multiplier,
+57:     loan_max_amount: c.loan_max_amount ?? "",
+58:     advance_max_amount: c.advance_max_amount ?? "",
+59:     loan_max_emi_percent: c.loan_max_emi_percent ?? "",
+60:     loan_one_at_a_time: c.loan_one_at_a_time,
+61:   };
+62: }
+63: 
+64: export function CompanyTab() {
+65:   const q = useQuery({ queryKey: ["company"], queryFn: () => api<Company>("company") });
+66:   if (q.isPending) return <Skeleton className="h-64 w-full" />;
+67:   if (q.isError) return <p className="text-sm text-destructive">{describeError(q.error)}</p>;
+68:   return <CompanyForm company={q.data} />;
+69: }
+70: 
+71: function CompanyForm({ company }: { company: Company }) {
+72:   const t = useTranslations("org.company");
+73:   const c = useTranslations("common");
+74:   const qc = useQueryClient();
+75:   const { data: me } = useMe();
+76:   const writable = me ? canManage(me.role) : false;
+77:   const choices = useChoices("company", writable);
+78:   const states = choices.data?.state ?? [];
+79: 
+80:   const form = useForm<Values>({
+81:     resolver: zodResolver(schema),
+82:     defaultValues: toValues(company),
+83:   });
+84:   const errors = form.formState.errors;
+85: 
+86:   const save = useMutation({
+87:     mutationFn: (data: Record<string, unknown>) => api<Company>("company", { method: "PATCH", json: data }),
+88:     onSuccess: (saved) => {
+89:       qc.setQueryData(["company"], saved);
+90:       qc.invalidateQueries({ queryKey: ["me"] }); // header shows the company name
+91:     },
+92:   });
+93: 
+94:   async function onSubmit(values: Values) {
+95:     let bad = false;
+96:     for (const name of ["loan_max_amount", "advance_max_amount"] as const) {
+97:       if (values[name] !== "" && Number(values[name]) < 0.01) {
+98:         form.setError(name, { message: t("invalidLoanAmount") });
+99:         bad = true;
+100:       }
+101:     }
+102:     const percent = values.loan_max_emi_percent;
+103:     if (percent !== "" && (Number(percent) < 1 || Number(percent) > 100)) {
+104:       form.setError("loan_max_emi_percent", { message: t("invalidEmiPercent") });
+105:       bad = true;
+106:     }
+107:     if (bad) return;
+108:     try {
+109:       const toNull = (v: string) => (v === "" ? null : v);
+110:       const saved = await save.mutateAsync({
+111:         ...values,
+112:         loan_max_amount: toNull(values.loan_max_amount),
+113:         advance_max_amount: toNull(values.advance_max_amount),
+114:         loan_max_emi_percent: toNull(values.loan_max_emi_percent),
+115:       });
+116:       form.reset(toValues(saved));
+117:       toast.success(c("saved"));
+118:     } catch (e) {
+119:       handleSaveError(form, e);
+120:     }
+121:   }
+122: 
+123:   const req = c("required");
+124: 
+125:   return (
+126:     <Card>
+127:       <CardHeader>
+128:         <CardTitle>{t("title")}</CardTitle>
+129:       </CardHeader>
+130:       <CardContent>
+131:         <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+132:           <fieldset disabled={!writable} className="min-w-0 space-y-4 border-0 p-0">
+133:             <div className="grid gap-4 sm:grid-cols-2">
+134:               <FormField id="c-name" label={t("name")} error={fieldError(errors.name, req)}>
+135:                 <Input id="c-name" {...form.register("name")} />
+136:               </FormField>
+137:               <FormField id="c-legal" label={t("legalName")} error={fieldError(errors.legal_name, req)}>
+138:                 <Input id="c-legal" {...form.register("legal_name")} />
+139:               </FormField>
+140:               <FormField id="c-pan" label={t("pan")} hint={t("panHint")} error={fieldError(errors.pan, req)}>
+141:                 <Input
+142:                   id="c-pan"
+143:                   className="uppercase"
+144:                   {...form.register("pan", { setValueAs: (v: string) => v.trim().toUpperCase() })}
+145:                 />
+146:               </FormField>
+147:               <FormField id="c-tan" label={t("tan")} hint={t("tanHint")} error={fieldError(errors.tan, req)}>
+148:                 <Input
+149:                   id="c-tan"
+150:                   className="uppercase"
+151:                   {...form.register("tan", { setValueAs: (v: string) => v.trim().toUpperCase() })}
+152:                 />
+153:               </FormField>
+154:               <FormField id="c-pf" label={t("pfCode")} error={fieldError(errors.pf_code, req)}>
+155:                 <Input id="c-pf" {...form.register("pf_code")} />
+156:               </FormField>
+157:               <FormField id="c-esi" label={t("esiCode")} error={fieldError(errors.esi_code, req)}>
+158:                 <Input id="c-esi" {...form.register("esi_code")} />
+159:               </FormField>
+160:               <FormField id="c-state" label={t("state")} error={fieldError(errors.state, req)}>
+161:                 <NativeSelect id="c-state" {...form.register("state")}>
+162:                   {/* Readers (no OPTIONS data) still see the saved value. */}
+163:                   {states.length === 0 && <option value={company.state}>{company.state}</option>}
+164:                   {states.map((s) => (
+165:                     <option key={s.value} value={s.value}>
+166:                       {s.label}
+167:                     </option>
+168:                   ))}
+169:                 </NativeSelect>
+170:               </FormField>
+171:             </div>
+172:             <FormField
+173:               id="c-ot"
+174:               label={t("overtimeMultiplier")}
+175:               hint={t("overtimeHint")}
+176:               error={fieldError(errors.overtime_multiplier, req, t("invalidMultiplier"))}
+177:             >
+178:               <Input id="c-ot" inputMode="decimal" className="max-w-40" {...form.register("overtime_multiplier")} />
+179:             </FormField>
+180:             <div className="space-y-3 rounded-md border p-4">
+181:               <div>
+182:                 <p className="text-sm font-medium">{t("loanPolicy")}</p>
+183:                 <p className="text-xs text-muted-foreground">{t("loanPolicyHint")}</p>
+184:               </div>
+185:               <div className="grid gap-4 sm:grid-cols-3">
+186:                 <FormField
+187:                   id="c-loan-max"
+188:                   label={t("loanMax")}
+189:                   error={fieldError(errors.loan_max_amount, req, t("invalidLoanAmount"))}
+190:                 >
+191:                   <Input id="c-loan-max" inputMode="decimal" {...form.register("loan_max_amount")} />
+192:                 </FormField>
+193:                 <FormField
+194:                   id="c-advance-max"
+195:                   label={t("advanceMax")}
+196:                   error={fieldError(errors.advance_max_amount, req, t("invalidLoanAmount"))}
+197:                 >
+198:                   <Input id="c-advance-max" inputMode="decimal" {...form.register("advance_max_amount")} />
+199:                 </FormField>
+200:                 <FormField
+201:                   id="c-emi-percent"
+202:                   label={t("emiPercent")}
+203:                   hint={t("emiPercentHint")}
+204:                   error={fieldError(errors.loan_max_emi_percent, req, t("invalidEmiPercent"))}
+205:                 >
+206:                   <Input id="c-emi-percent" inputMode="decimal" {...form.register("loan_max_emi_percent")} />
+207:                 </FormField>
+208:               </div>
+209:               <label className="flex items-center gap-2 text-sm">
+210:                 <input type="checkbox" className="size-4" {...form.register("loan_one_at_a_time")} />
+211:                 {t("oneOpenLoan")}
+212:               </label>
+213:             </div>
+214:             <FormField id="c-address" label={t("address")} error={fieldError(errors.address, req)}>
+215:               <Textarea id="c-address" rows={3} {...form.register("address")} />
+216:             </FormField>
+217:           </fieldset>
+218:           {writable && (
+219:             <Button type="submit" disabled={form.formState.isSubmitting}>
+220:               {c("save")}
+221:             </Button>
+222:           )}
+223:         </form>
+224:       </CardContent>
+225:     </Card>
+226:   );
+227: }
+=== models.ts lines 1-30 ===
+1: export type Id = number | string;
+2: 
+3: export type NamedItem = { id: Id; name: string };
+4: 
+5: export type Company = {
+6:   id: Id;
+7:   name: string;
+8:   legal_name: string;
+9:   pan: string;
+10:   tan: string;
+11:   pf_code: string;
+12:   esi_code: string;
+13:   overtime_multiplier: string;
+14:   loan_max_amount: string | null;
+15:   advance_max_amount: string | null;
+16:   loan_max_emi_percent: string | null;
+17:   loan_one_at_a_time: boolean;
+18:   state: string;
+19:   address: string;
+20:   is_active: boolean;
+21: };
+22: 
+23: export type Branch = {
+24:   id: Id;
+25:   name: string;
+26:   state: string;
+27:   pt_registration_number: string;
+28:   weekly_offs: number[];
+29:   address: string;
+30:   is_active: boolean;
+=== en.json company keys ===
+55: "company": "Company",
+112: "company": {
+113: "title": "Company",
+124: "overtimeMultiplier": "Overtime rate (times)",
+127: "loanPolicy": "Loan policy",
+128: "loanPolicyHint": "These limits are checked when a loan or advance is saved and again when it is approved. Leave a limit empty for no limit. Existing loans are not rechecked.",
+=== audit action labels in frontend ===

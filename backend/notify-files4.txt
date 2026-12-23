@@ -1,0 +1,320 @@
+﻿
+=== apps\payroll\bonus_views.py 1-102 ===
+1: from decimal import Decimal, InvalidOperation
+2: 
+3: from django.db import transaction
+4: from django.db.models import Count, Prefetch, Q, Sum
+5: from rest_framework import mixins
+6: from rest_framework.decorators import action
+7: from rest_framework.exceptions import PermissionDenied, ValidationError
+8: from rest_framework.permissions import IsAuthenticated
+9: from rest_framework.response import Response
+10: from rest_framework.viewsets import GenericViewSet
+11: 
+12: from apps.accounts.models import User
+13: from apps.audit import services as audit
+14: from apps.audit.models import AuditLog
+15: from apps.core.mixins import TenantQuerysetMixin
+16: from apps.core.permissions import HasCompany, NotEmployeeRole
+17: 
+18: from . import bonus, statements
+19: from .bonus_serializers import BonusRunDetailSerializer, BonusRunSerializer
+20: from .models import BonusLine, BonusRun
+21: 
+22: PREPARE = (User.Role.COMPANY_ADMIN, User.Role.HR)        # create, calculate, edit lines, delete
+23: APPROVE = (User.Role.COMPANY_ADMIN, User.Role.FINANCE)   # post
+24: Action = AuditLog.Action
+25: 
+26: 
+27: def _detail(run, extra=''):
+28:     text = f'FY {bonus.fy_label(run.fy_start)}, paid in {run.pay_month:%Y-%m}'
+29:     return f'{text}. {extra}' if extra else text
+30: 
+31: 
+32: class BonusRunViewSet(TenantQuerysetMixin, mixins.CreateModelMixin, mixins.ListModelMixin,
+33:                       mixins.RetrieveModelMixin, mixins.DestroyModelMixin, GenericViewSet):
+34:     """Admin and HR prepare, admin and finance post. Finance reads."""
+35:     queryset = BonusRun.objects.all()
+36:     permission_classes = [IsAuthenticated, HasCompany, NotEmployeeRole]
+37: 
+38:     def _require(self, roles):
+39:         if self.request.user.role not in roles:
+40:             raise PermissionDenied('Your role cannot do this.')
+41: 
+42:     def get_serializer_class(self):
+43:         return BonusRunDetailSerializer if self.action in ('retrieve', 'calculate', 'post_run', 'line') else BonusRunSerializer
+44: 
+45:     def get_queryset(self):
+46:         qs = super().get_queryset().annotate(
+47:             line_count=Count('lines'),
+48:             payable_count=Count('lines', filter=Q(lines__included=True, lines__amount__gt=0)),
+49:             total_amount=Sum('lines__amount', filter=Q(lines__included=True)))
+50:         if self.action != 'list':
+51:             qs = qs.prefetch_related(Prefetch('lines', queryset=BonusLine.objects.select_related('employee')))
+52:         return qs
+53: 
+54:     def _respond(self, run):
+55:         return Response(self.get_serializer(self.get_queryset().get(pk=run.pk)).data)
+56: 
+57:     def create(self, request, *args, **kwargs):
+58:         self._require(PREPARE)
+59:         return super().create(request, *args, **kwargs)
+60: 
+61:     def perform_create(self, serializer):
+62:         serializer.save(company=self.request.user.company)
+63: 
+64:     def destroy(self, request, *args, **kwargs):
+65:         self._require(PREPARE)
+66:         return super().destroy(request, *args, **kwargs)
+67: 
+68:     def perform_destroy(self, instance):
+69:         detail = _detail(instance)
+70:         try:
+71:             with transaction.atomic():
+72:                 bonus.delete_run(instance)
+73:                 audit.record(self.request, Action.BONUS_DELETED, detail=detail)
+74:         except bonus.BonusError as exc:
+75:             raise ValidationError(str(exc))
+76: 
+77:     @action(detail=True, methods=['post'])
+78:     def calculate(self, request, pk=None):
+79:         self._require(PREPARE)
+80:         run = self.get_object()
+81:         try:
+82:             with transaction.atomic():
+83:                 run, count, total = bonus.calculate(run)
+84:                 audit.record(self.request, Action.BONUS_CALCULATED, count=count,
+85:                              detail=_detail(run, f'{count} payable, total {total:.2f}'))
+86:         except bonus.BonusError as exc:
+87:             raise ValidationError(str(exc))
+88:         return self._respond(run)
+89: 
+90:     @action(detail=True, methods=['post'], url_path='post')
+91:     def post_run(self, request, pk=None):
+92:         self._require(APPROVE)
+93:         run = self.get_object()
+94:         try:
+95:             with transaction.atomic():
+96:                 run, count, total = bonus.post(run, request.user)
+97:                 audit.record(self.request, Action.BONUS_POSTED, count=count,
+98:                              detail=_detail(run, f'{count} Bonus adjustments, total {total:.2f}'))
+99:         except bonus.BonusError as exc:
+100:             raise ValidationError(str(exc))
+101:         return self._respond(run)
+102: 
+=== apps\payroll\arrears_views.py 1-104 ===
+1: from decimal import Decimal, InvalidOperation
+2: 
+3: from django.db import transaction
+4: from django.db.models import Count, Q, Sum
+5: from rest_framework import mixins
+6: from rest_framework.decorators import action
+7: from rest_framework.exceptions import PermissionDenied, ValidationError
+8: from rest_framework.permissions import IsAuthenticated
+9: from rest_framework.response import Response
+10: from rest_framework.viewsets import GenericViewSet
+11: 
+12: from apps.accounts.models import User
+13: from apps.audit import services as audit
+14: from apps.audit.models import AuditLog
+15: from apps.core.mixins import TenantQuerysetMixin
+16: from apps.core.permissions import HasCompany, NotEmployeeRole
+17: 
+18: from . import arrears, statements
+19: from .arrears_serializers import ArrearsStatementDetailSerializer, ArrearsStatementSerializer
+20: from .models import ArrearsStatement
+21: 
+22: PREPARE = (User.Role.COMPANY_ADMIN, User.Role.HR)        # create, calculate, edit lines, delete
+23: APPROVE = (User.Role.COMPANY_ADMIN, User.Role.FINANCE)   # post
+24: Action = AuditLog.Action
+25: 
+26: 
+27: def _detail(st, extra=''):
+28:     text = f'Revision from {st.revision.effective_from:%Y-%m-%d}, paid in {st.pay_month:%Y-%m}'
+29:     return f'{text}. {extra}' if extra else text
+30: 
+31: 
+32: class ArrearsViewSet(TenantQuerysetMixin, mixins.CreateModelMixin, mixins.ListModelMixin,
+33:                      mixins.RetrieveModelMixin, mixins.DestroyModelMixin, GenericViewSet):
+34:     """Admin and HR prepare, admin and finance post. Finance reads."""
+35:     queryset = ArrearsStatement.objects.select_related('employee', 'revision')
+36:     permission_classes = [IsAuthenticated, HasCompany, NotEmployeeRole]
+37: 
+38:     def _require(self, roles):
+39:         if self.request.user.role not in roles:
+40:             raise PermissionDenied('Your role cannot do this.')
+41: 
+42:     def get_serializer_class(self):
+43:         if self.action in ('retrieve', 'calculate', 'post_statement', 'line'):
+44:             return ArrearsStatementDetailSerializer
+45:         return ArrearsStatementSerializer
+46: 
+47:     def get_queryset(self):
+48:         qs = super().get_queryset().annotate(
+49:             line_count=Count('lines'),
+50:             payable_count=Count('lines', filter=Q(lines__included=True, lines__amount__gt=0)),
+51:             total_amount=Sum('lines__amount', filter=Q(lines__included=True)))
+52:         employee = self.request.query_params.get('employee')
+53:         if employee:
+54:             qs = qs.filter(employee_id=employee)
+55:         if self.action != 'list':
+56:             qs = qs.prefetch_related('lines')
+57:         return qs
+58: 
+59:     def _respond(self, st):
+60:         return Response(self.get_serializer(self.get_queryset().get(pk=st.pk)).data)
+61: 
+62:     def create(self, request, *args, **kwargs):
+63:         self._require(PREPARE)
+64:         return super().create(request, *args, **kwargs)
+65: 
+66:     def destroy(self, request, *args, **kwargs):
+67:         self._require(PREPARE)
+68:         return super().destroy(request, *args, **kwargs)
+69: 
+70:     def perform_destroy(self, instance):
+71:         detail, employee = _detail(instance), instance.employee
+72:         try:
+73:             with transaction.atomic():
+74:                 arrears.delete_statement(instance)
+75:                 audit.record(self.request, Action.ARREARS_DELETED, employee=employee, detail=detail)
+76:         except arrears.ArrearsError as exc:
+77:             raise ValidationError(str(exc))
+78: 
+79:     @action(detail=True, methods=['post'])
+80:     def calculate(self, request, pk=None):
+81:         self._require(PREPARE)
+82:         st = self.get_object()
+83:         try:
+84:             with transaction.atomic():
+85:                 st, count, total = arrears.calculate(st)
+86:                 audit.record(self.request, Action.ARREARS_CALCULATED, employee=st.employee, count=count,
+87:                              detail=_detail(st, f'{count} month(s), total {total:.2f}'))
+88:         except arrears.ArrearsError as exc:
+89:             raise ValidationError(str(exc))
+90:         return self._respond(st)
+91: 
+92:     @action(detail=True, methods=['post'], url_path='post')
+93:     def post_statement(self, request, pk=None):
+94:         self._require(APPROVE)
+95:         st = self.get_object()
+96:         try:
+97:             with transaction.atomic():
+98:                 st, count, total = arrears.post(st, request.user)
+99:                 audit.record(self.request, Action.ARREARS_POSTED, employee=st.employee, count=count,
+100:                              detail=_detail(st, f'Arrears adjustment {total:.2f}'))
+101:         except arrears.ArrearsError as exc:
+102:             raise ValidationError(str(exc))
+103:         return self._respond(st)
+104: 
+=== apps\payroll\loan_views.py 1-100 ===
+1: from django.db import transaction
+2: from rest_framework import mixins
+3: from rest_framework.decorators import action
+4: from rest_framework.exceptions import PermissionDenied, ValidationError
+5: from rest_framework.permissions import IsAuthenticated
+6: from rest_framework.response import Response
+7: from rest_framework.viewsets import GenericViewSet
+8: 
+9: from apps.accounts.models import User
+10: from apps.audit import services as audit
+11: from apps.audit.models import AuditLog
+12: from apps.core.mixins import TenantQuerysetMixin
+13: from apps.core.permissions import HasCompany
+14: 
+15: from . import loans, statements
+16: from .loan_serializers import LoanSerializer
+17: from .models import Loan
+18: 
+19: PREPARE = (User.Role.COMPANY_ADMIN, User.Role.HR)        # create, edit a draft, skip an EMI, cancel a draft
+20: APPROVE = (User.Role.COMPANY_ADMIN, User.Role.FINANCE)   # approve, cancel, close
+21: Action = AuditLog.Action
+22: 
+23: 
+24: def _detail(loan, extra=''):
+25:     text = (f'{loan.employee.employee_code} {loan.kind} {loan.principal:.2f} in {loan.installments} EMIs '
+26:             f'from {loan.start_month:%Y-%m}')
+27:     return f'{text}. {extra}' if extra else text
+28: 
+29: 
+30: class LoanViewSet(TenantQuerysetMixin, mixins.CreateModelMixin, mixins.ListModelMixin,
+31:                   mixins.RetrieveModelMixin, mixins.UpdateModelMixin, GenericViewSet):
+32:     """Staff and finance read everything; an employee reads only their own approved or closed loans."""
+33:     queryset = Loan.objects.select_related('employee').prefetch_related('schedule')
+34:     serializer_class = LoanSerializer
+35:     permission_classes = [IsAuthenticated, HasCompany]
+36: 
+37:     def _require(self, roles):
+38:         if self.request.user.role not in roles:
+39:             raise PermissionDenied('Your role cannot do this.')
+40: 
+41:     def get_queryset(self):
+42:         qs = super().get_queryset()
+43:         user = self.request.user
+44:         if user.role == User.Role.EMPLOYEE:
+45:             return qs.filter(employee__user=user, status__in=[Loan.Status.APPROVED, Loan.Status.CLOSED])
+46:         for param, field in (('employee', 'employee_id'), ('status', 'status')):
+47:             value = self.request.query_params.get(param)
+48:             if value:
+49:                 qs = qs.filter(**{field: value})
+50:         return qs
+51: 
+52:     def create(self, request, *args, **kwargs):
+53:         self._require(PREPARE)
+54:         return super().create(request, *args, **kwargs)
+55: 
+56:     def perform_create(self, serializer):
+57:         with transaction.atomic():   # the loan, its schedule and its audit entry succeed or fail together
+58:             loan = serializer.save(company=self.request.user.company)
+59:             loans.build_schedule(loan)
+60:             audit.record(self.request, Action.LOAN_CREATED, employee=loan.employee, detail=_detail(loan))
+61: 
+62:     def update(self, request, *args, **kwargs):
+63:         self._require(PREPARE)
+64:         if self.get_object().status != Loan.Status.DRAFT:
+65:             raise ValidationError('Only a draft loan can be edited.')
+66:         return super().update(request, *args, **kwargs)
+67: 
+68:     def perform_update(self, serializer):
+69:         with transaction.atomic():
+70:             loan = serializer.save()
+71:             loan.schedule.all().delete()
+72:             loans.build_schedule(loan)
+73:             audit.record(self.request, Action.LOAN_CHANGED, employee=loan.employee, detail=_detail(loan))
+74: 
+75:     def _respond(self, loan):
+76:         return Response(self.get_serializer(self.get_queryset().get(pk=loan.pk)).data)
+77: 
+78:     def _transition(self, func, audit_action, extra=''):
+79:         loan = self.get_object()
+80:         try:
+81:             with transaction.atomic():
+82:                 loan = func(loan)
+83:                 audit.record(self.request, audit_action, employee=loan.employee, detail=_detail(loan, extra))
+84:         except loans.LoanError as exc:
+85:             raise ValidationError(str(exc))
+86:         return self._respond(loan)
+87: 
+88:     @action(detail=True, methods=['post'])
+89:     def approve(self, request, pk=None):
+90:         self._require(APPROVE)
+91:         return self._transition(lambda loan: loans.approve_loan(loan, request.user), Action.LOAN_APPROVED)
+92: 
+93:     @action(detail=True, methods=['post'])
+94:     def cancel(self, request, pk=None):
+95:         self._require(PREPARE + APPROVE if self.get_object().status == Loan.Status.DRAFT else APPROVE)
+96:         return self._transition(loans.cancel_loan, Action.LOAN_CANCELLED)
+97: 
+98:     @action(detail=True, methods=['post'])
+99:     def close(self, request, pk=None):
+100:         """Body: {"note": "how the balance was paid"}. The balance was settled outside payroll."""
+=== frontend: company settings files ===
+src\components\company-tab.tsx:33: overtime_multiplier: z
+src\components\company-tab.tsx:42: loan_one_at_a_time: z.boolean(),
+src\components\company-tab.tsx:56: overtime_multiplier: c.overtime_multiplier,
+src\components\company-tab.tsx:60: loan_one_at_a_time: c.loan_one_at_a_time,
+src\components\company-tab.tsx:176: error={fieldError(errors.overtime_multiplier, req, t("invalidMultiplier"))}
+src\components\company-tab.tsx:178: <Input id="c-ot" inputMode="decimal" className="max-w-40" {...form.register("overtime_multiplier")} />
+src\components\company-tab.tsx:210: <input type="checkbox" className="size-4" {...form.register("loan_one_at_a_time")} />
+src\lib\models.ts:13: overtime_multiplier: string;
+src\lib\models.ts:17: loan_one_at_a_time: boolean;

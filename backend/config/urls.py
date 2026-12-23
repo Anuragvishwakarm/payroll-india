@@ -1,0 +1,40 @@
+"""
+URL configuration for config project.
+
+The `urlpatterns` list routes URLs to views. For more information please see:
+    https://docs.djangoproject.com/en/6.1/topics/http/urls/
+Examples:
+Function views
+    1. Add an import:  from my_app import views
+    2. Add a URL to urlpatterns:  path('', views.home, name='home')
+Class-based views
+    1. Add an import:  from other_app.views import Home
+    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
+Including another URLconf
+    1. Import the include() function: from django.urls import include, path
+    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
+"""
+from django.contrib import admin
+from django.urls import include, path
+
+from apps.core.views import health
+
+urlpatterns = [
+    path('admin/', admin.site.urls),
+    path('api/health/', health),
+    path('api/auth/', include('apps.accounts.urls')),
+    path('api/', include('apps.accounts.user_urls')),
+    path('api/', include('apps.organizations.urls')),
+    path('api/', include('apps.employees.urls')),
+    path('api/salary/', include('apps.salary.urls')),
+    path('api/attendance/', include('apps.attendance.urls')),
+    path('api/payroll/', include('apps.payroll.urls')),
+    path('api/tax/', include('apps.taxation.urls')),
+    path('api/audit/', include('apps.audit.urls')),
+    path('api/reports/', include('apps.reports.urls')),
+    path('api/settlements/', include('apps.settlements.urls')),
+    path('api/me/', include('apps.taxation.me_urls')),
+    path('api/me/', include('apps.settlements.me_urls')),
+    path('api/me/', include('apps.accounts.me_urls')),
+    
+    ]

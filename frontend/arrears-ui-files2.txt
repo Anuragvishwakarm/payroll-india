@@ -1,0 +1,3322 @@
+
+===== src\components\form-field.tsx =====
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+
+export function FormField({
+  id,
+  label,
+  error,
+  hint,
+  className,
+  children,
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  hint?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      {hint && !error && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+===== src\components\loan-parts.tsx =====
+"use client";
+
+import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { Loan, LoanInstallment } from "@/lib/payroll-types";
+
+const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+
+/** A scheduled EMI whose month has passed was not deducted: shown as overdue. */
+export function instStatus(i: LoanInstallment): string {
+  return i.status === "scheduled" && i.month.slice(0, 7) < thisMonth() ? "overdue" : i.status;
+}
+
+export function LoanStatusBadge({ status }: { status: string }) {
+  const t = useTranslations("loans");
+  const variant = status === "cancelled" ? "destructive" : status === "approved" ? "secondary" : "outline";
+  return <Badge variant={variant}>{t(`statuses.${status}`)}</Badge>;
+}
+
+export function LoanSchedule({ loan, onSkip }: { loan: Loan; onSkip?: (i: LoanInstallment) => void }) {
+  const t = useTranslations("loans");
+  const hasOverdue = loan.schedule.some((i) => instStatus(i) === "overdue");
+  return (
+    <div className="space-y-2">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("month")}</TableHead>
+            <TableHead className="text-right">{t("amount")}</TableHead>
+            <TableHead>{t("status")}</TableHead>
+            {onSkip && <TableHead className="w-24 text-right" />}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loan.schedule.map((i) => {
+            const s = instStatus(i);
+            return (
+              <TableRow key={i.id}>
+                <TableCell>{monthLabel(i.month)}</TableCell>
+                <TableCell className="text-right">{money(i.amount)}</TableCell>
+                <TableCell>
+                  <Badge variant={s === "overdue" ? "destructive" : s === "deducted" || s === "settled" ? "secondary" : "outline"}>
+                    {t(`instStatus.${s}`)}
+                  </Badge>
+                  {i.skip_reason && <span className="block text-xs text-muted-foreground">{i.skip_reason}</span>}
+                </TableCell>
+                {onSkip && (
+                  <TableCell className="text-right">
+                    {i.status === "scheduled" && (
+                      <Button variant="ghost" size="sm" onClick={() => onSkip(i)}>
+                        {t("actions.skip")}
+                      </Button>
+                    )}
+                  </TableCell>
+                )}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      {hasOverdue && <p className="text-xs text-muted-foreground">{t("overdueHint")}</p>}
+    </div>
+  );
+}
+
+===== src\components\loans.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { LoanSchedule, LoanStatusBadge } from "@/components/loan-parts";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import type { Id } from "@/lib/models";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { Loan, LoanInstallment } from "@/lib/payroll-types";
+import { MONEY_RE } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const PATH = "payroll/loans";
+const KINDS = ["loan", "advance"];
+const STATUSES = ["draft", "approved", "closed", "cancelled"];
+
+const schema = z.object({
+  employee: z.string().min(1),
+  kind: z.string().min(1),
+  principal: z.string().trim().regex(MONEY_RE).refine((v) => Number(v) > 0),
+  installments: z.string().trim().regex(/^\d{1,3}$/).refine((v) => Number(v) >= 1 && Number(v) <= 120),
+  start_month: z.string().min(1),
+  purpose: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+
+const nextMonth = () => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + 1);
+  return d.toLocaleDateString("en-CA").slice(0, 7);
+};
+const emptyValues = (): Values => ({ employee: "", kind: "loan", principal: "", installments: "", start_month: nextMonth(), purpose: "" });
+
+type Pending = { kind: "approve" | "cancel" | "close" | "skip"; loan: Loan; inst?: LoanInstallment };
+
+export function Loans() {
+  const t = useTranslations("loans");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canPrepare = me?.role === "company_admin" || me?.role === "hr";
+  const canApprove = me?.role === "company_admin" || me?.role === "finance";
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<Loan>(PATH);
+
+  const [status, setStatus] = useState("");
+  const [emp, setEmp] = useState("");
+  const list = useQuery({
+    queryKey: [PATH, status, emp],
+    queryFn: () => {
+      const q = [status && `status=${status}`, emp && `employee=${emp}`].filter(Boolean).join("&");
+      return api<Loan[]>(q ? `${PATH}?${q}` : PATH);
+    },
+  });
+
+  const [editing, setEditing] = useState<Loan | "new" | null>(null);
+  const [viewId, setViewId] = useState<Id | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [note, setNote] = useState("");
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: emptyValues() });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const editingItem = editing !== null && editing !== "new" ? editing : null;
+
+  function refresh() {
+    // a loan change sends calculated runs and settlements back to draft
+    qc.invalidateQueries({ queryKey: [PATH] });
+    qc.invalidateQueries({ queryKey: ["payroll/runs"] });
+    qc.invalidateQueries({ queryKey: ["settlements"] });
+  }
+
+  const act = useMutation({
+    mutationFn: ({ id, name, body }: { id: Id; name: string; body: Record<string, unknown> }) =>
+      api<Loan>(`${PATH}/${id}/${name}`, { method: "POST", json: body }),
+    onSuccess: refresh,
+  });
+
+  function openForm(item: Loan | "new") {
+    form.reset(
+      item === "new"
+        ? { ...emptyValues(), employee: emp }
+        : {
+            employee: String(item.employee),
+            kind: item.kind,
+            principal: item.principal,
+            installments: String(item.installments),
+            start_month: item.start_month.slice(0, 7),
+            purpose: item.purpose,
+          },
+    );
+    setViewId(null);
+    setEditing(item);
+  }
+
+  async function onSubmit(v: Values) {
+    try {
+      await save.mutateAsync({
+        id: editingItem ? editingItem.id : undefined,
+        data: {
+          employee: toId(v.employee),
+          kind: v.kind,
+          principal: v.principal,
+          installments: Number(v.installments),
+          start_month: `${v.start_month}-01`,
+          purpose: v.purpose,
+        },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+      refresh();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  function ask(kind: Pending["kind"], loan: Loan, inst?: LoanInstallment) {
+    setNote("");
+    setPending({ kind, loan, inst });
+  }
+
+  const needsNote = pending !== null && (pending.kind === "close" || pending.kind === "skip");
+
+  async function runPending() {
+    if (!pending) return;
+    const { kind, loan, inst } = pending;
+    const body = kind === "close" ? { note } : kind === "skip" ? { installment: inst?.id, reason: note } : {};
+    try {
+      await act.mutateAsync({ id: loan.id, name: kind, body });
+      toast.success(t(`done.${kind}`));
+      setPending(null);
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  const rows = list.data ?? [];
+  const viewing = viewId !== null ? rows.find((l) => l.id === viewId) ?? null : null;
+  const hasDeducted = (l: Loan) => l.schedule.some((i) => i.status === "deducted");
+  const canCancel = (l: Loan) =>
+    (l.status === "draft" && (canPrepare || canApprove)) || (l.status === "approved" && canApprove && !hasDeducted(l));
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <NativeSelect aria-label={t("status")} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">{t("allStatuses")}</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {t(`statuses.${s}`)}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect aria-label={t("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{t("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            {canPrepare && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {t("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("employee")}</TableHead>
+                  <TableHead>{t("kind")}</TableHead>
+                  <TableHead className="text-right">{t("principal")}</TableHead>
+                  <TableHead className="text-right">{t("emi")}</TableHead>
+                  <TableHead className="text-right">{t("installments")}</TableHead>
+                  <TableHead>{t("firstMonth")}</TableHead>
+                  <TableHead className="text-right">{t("outstanding")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead className="w-24 text-right">{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((l) => (
+                  <TableRow key={l.id}>
+                    <TableCell className="font-medium">
+                      {l.employee_code} {l.employee_name}
+                    </TableCell>
+                    <TableCell>{t(`kinds.${l.kind}`)}</TableCell>
+                    <TableCell className="text-right">{money(l.principal)}</TableCell>
+                    <TableCell className="text-right">{money(l.emi)}</TableCell>
+                    <TableCell className="text-right">{l.installments}</TableCell>
+                    <TableCell>{monthLabel(l.start_month)}</TableCell>
+                    <TableCell className="text-right">{money(l.outstanding)}</TableCell>
+                    <TableCell>
+                      <LoanStatusBadge status={l.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" aria-label={t("view")} onClick={() => setViewId(l.id)}>
+                        <Eye className="size-4" />
+                      </Button>
+                      {l.status === "draft" && canPrepare && (
+                        <Button variant="ghost" size="sm" aria-label={t("edit")} onClick={() => openForm(l)}>
+                          <Pencil className="size-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={viewing !== null} onOpenChange={(o) => !o && setViewId(null)}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("detailTitle")}</DialogTitle>
+          </DialogHeader>
+          {viewing && (
+            <div className="max-h-[70vh] space-y-4 overflow-y-auto">
+              <div className="grid gap-3 sm:grid-cols-3">
+                {[
+                  [t("employee"), `${viewing.employee_code} ${viewing.employee_name}`],
+                  [t("kind"), t(`kinds.${viewing.kind}`)],
+                  [t("principal"), money(viewing.principal)],
+                  [t("emi"), money(viewing.emi)],
+                  [t("recovered"), money(viewing.recovered)],
+                  [t("outstanding"), money(viewing.outstanding)],
+                  [t("firstMonth"), monthLabel(viewing.start_month)],
+                  [t("installments"), String(viewing.installments)],
+                ].map(([name, value]) => (
+                  <div key={name}>
+                    <p className="text-xs text-muted-foreground">{name}</p>
+                    <p className="text-sm font-medium">{value}</p>
+                  </div>
+                ))}
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("status")}</p>
+                  <LoanStatusBadge status={viewing.status} />
+                </div>
+              </div>
+              {viewing.purpose && (
+                <p className="text-sm">
+                  <span className="text-xs text-muted-foreground">{t("purpose")}: </span>
+                  {viewing.purpose}
+                </p>
+              )}
+              {viewing.close_note && (
+                <p className="text-sm">
+                  <span className="text-xs text-muted-foreground">{t("closeNote")}: </span>
+                  {viewing.close_note}
+                </p>
+              )}
+              <h3 className="text-sm font-semibold">{t("schedule")}</h3>
+              <LoanSchedule
+                loan={viewing}
+                onSkip={viewing.status === "approved" && canPrepare ? (inst) => ask("skip", viewing, inst) : undefined}
+              />
+            </div>
+          )}
+          {viewing && (
+            <DialogFooter className="flex-wrap">
+              {viewing.status === "draft" && canPrepare && (
+                <Button variant="outline" onClick={() => openForm(viewing)}>
+                  {t("edit")}
+                </Button>
+              )}
+              {viewing.status === "draft" && canApprove && <Button onClick={() => ask("approve", viewing)}>{t("actions.approve")}</Button>}
+              {viewing.status === "approved" && canApprove && (
+                <Button variant="outline" onClick={() => ask("close", viewing)}>
+                  {t("actions.close")}
+                </Button>
+              )}
+              {canCancel(viewing) && (
+                <Button variant="destructive" onClick={() => ask("cancel", viewing)}>
+                  {t("actions.cancel")}
+                </Button>
+              )}
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField id="ln-employee" label={t("employee")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="ln-employee" {...form.register("employee")}>
+                <option value="">{c("choose")}</option>
+                {employees
+                  .filter((e) => !isExited(e) || (editingItem !== null && String(editingItem.employee) === String(e.id)))
+                  .map((e) => (
+                    <option key={e.id} value={String(e.id)}>
+                      {employeeLabel(e)}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ln-kind" label={t("kind")} error={fieldError(errors.kind, req)}>
+              <NativeSelect id="ln-kind" {...form.register("kind")}>
+                {KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {t(`kinds.${k}`)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ln-principal" label={t("principal")} error={fieldError(errors.principal, req, t("invalidAmount"))}>
+              <Input id="ln-principal" inputMode="decimal" {...form.register("principal")} />
+            </FormField>
+            <FormField
+              id="ln-installments"
+              label={t("installments")}
+              hint={t("installmentsHint")}
+              error={fieldError(errors.installments, req, t("invalidInstallments"))}
+            >
+              <Input id="ln-installments" inputMode="numeric" {...form.register("installments")} />
+            </FormField>
+            <FormField id="ln-start" label={t("firstMonth")} hint={t("firstMonthHint")} error={fieldError(errors.start_month, req)}>
+              <Input id="ln-start" type="month" {...form.register("start_month")} />
+            </FormField>
+            <FormField id="ln-purpose" label={t("purpose")} error={fieldError(errors.purpose, req)}>
+              <Input id="ln-purpose" {...form.register("purpose")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
+        <DialogContent>
+          {pending && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t(`confirm.${pending.kind}.title`)}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm">
+                {t(`confirm.${pending.kind}.text`, {
+                  name: pending.loan.employee_name,
+                  amount: money(pending.inst ? pending.inst.amount : pending.loan.principal),
+                  month: pending.inst ? monthLabel(pending.inst.month) : "",
+                })}
+              </p>
+              {needsNote && (
+                <FormField id="ln-note" label={t(`confirm.${pending.kind}.label`)}>
+                  <Input id="ln-note" value={note} maxLength={255} onChange={(e) => setNote(e.target.value)} />
+                </FormField>
+              )}
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setPending(null)}>
+                  {t("back")}
+                </Button>
+                <Button
+                  variant={pending.kind === "cancel" ? "destructive" : "default"}
+                  onClick={runPending}
+                  disabled={act.isPending || (needsNote && note.trim() === "")}
+                >
+                  {t(`actions.${pending.kind}`)}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\native-select.tsx =====
+import { cn } from "@/lib/utils";
+
+// Plain <select>: reliable with react-hook-form and fine for long lists.
+export function NativeSelect({ className, ...props }: React.ComponentProps<"select">) {
+  return (
+    <select
+      className={cn(
+        "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+===== src\lib\crud.ts =====
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+
+type Id = number | string;
+
+// Lists are plain arrays today; this also accepts a paginated {results: [...]} shape.
+function asArray<T>(data: unknown): T[] {
+  if (Array.isArray(data)) return data as T[];
+  const results = (data as { results?: T[] } | null)?.results;
+  return Array.isArray(results) ? results : [];
+}
+
+export function useList<T>(path: string) {
+  return useQuery({
+    queryKey: [path],
+    queryFn: () => api<unknown>(path),
+    select: (data) => asArray<T>(data),
+  });
+}
+
+export function useSave<T>(path: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id?: Id; data: Record<string, unknown> }) =>
+      id === undefined
+        ? api<T>(path, { method: "POST", json: data })
+        : api<T>(`${path}/${id}`, { method: "PATCH", json: data }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [path] }),
+  });
+}
+
+export function useRemove(path: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: Id) => api<void>(`${path}/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [path] }),
+  });
+}
+
+===== src\lib\employee-label.ts =====
+// Employee fields are read defensively; only string values are used.
+export function employeeLabel(rec: unknown): string {
+  const r = (rec ?? {}) as Record<string, unknown>;
+  const pick = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  const full = pick("full_name") || pick("name") || [pick("first_name"), pick("last_name")].filter(Boolean).join(" ");
+  const code = pick("employee_code") || pick("code");
+  return [full, code && `(${code})`].filter(Boolean).join(" ") || String(r.id ?? "");
+}
+
+export function isExited(rec: unknown): boolean {
+  return String((rec as Record<string, unknown> | null)?.status ?? "") === "exited";
+}
+
+===== src\lib\form.ts =====
+import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
+import { toast } from "sonner";
+import { ApiError, describeError } from "@/lib/errors";
+
+/** Server field errors go under their field; everything else becomes a toast. */
+export function handleSaveError<T extends FieldValues>(form: UseFormReturn<T>, e: unknown) {
+  if (!(e instanceof ApiError)) {
+    toast.error(describeError(e));
+    return;
+  }
+  const known = Object.keys(form.getValues());
+  const general = [...e.messages];
+  for (const [name, message] of Object.entries(e.fields)) {
+    if (known.includes(name)) form.setError(name as Path<T>, { message });
+    else general.push(`${name}: ${message}`);
+  }
+  if (general.length > 0) toast.error(general.join(" "));
+}
+
+/** zod errors show translated text; server errors show their own message. */
+export function fieldError(
+  err: { type?: string; message?: string } | undefined,
+  requiredText: string,
+  invalidText?: string,
+): string | undefined {
+  if (!err) return undefined;
+  if (err.type === "too_small") return requiredText;
+  if (err.type === "invalid_format" && invalidText) return invalidText;
+  return err.message;
+}
+
+===== src\lib\use-employees.ts =====
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { employeeLabel } from "@/lib/employee-label";
+import type { Employee, Id } from "@/lib/models";
+import { useMe } from "@/lib/use-me";
+
+/** Staff roles get the employee list; the employee role only ever sees its own records. */
+export function useEmployeeNames() {
+  const { data: me } = useMe();
+  const staff = !!me && me.role !== "employee";
+  const q = useQuery({
+    queryKey: ["employees"],
+    enabled: staff,
+    queryFn: async () => {
+      const d = await api<unknown>("employees");
+      return (Array.isArray(d) ? d : ((d as { results?: Employee[] }).results ?? [])) as Employee[];
+    },
+  });
+  const employees = q.data ?? [];
+  const names = new Map(employees.map((e) => [String(e.id), employeeLabel(e)]));
+  return {
+    staff,
+    employees,
+    isPending: staff && q.isPending,
+    nameOf: (id: Id) => names.get(String(id)) ?? String(id),
+  };
+}
+
+===== src\lib\use-me.ts =====
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import type { Me } from "@/lib/types";
+
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: () => api<Me>("auth/me"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function displayName(me: Me): string {
+  return [me.first_name, me.last_name].filter(Boolean).join(" ") || me.username;
+}
+
+===== src\components\employee-salary.tsx =====
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, Plus } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useList } from "@/lib/crud";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { canManage } from "@/lib/roles";
+import type { EmployeeSalary, SalaryComponent, SalaryStructure } from "@/lib/salary-types";
+import { useMe } from "@/lib/use-me";
+
+const schema = z.object({
+  structure: z.string().min(1),
+  annual_ctc: z.string().trim().regex(/^\d+(\.\d{1,2})?$/),
+  effective_from: z.string().min(1),
+});
+type Values = z.infer<typeof schema>;
+
+// Field names of the employee record are read defensively; only strings are used.
+function employeeLabel(rec: unknown): string {
+  const r = (rec ?? {}) as Record<string, unknown>;
+  const pick = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  const full = pick("full_name") || pick("name") || [pick("first_name"), pick("last_name")].filter(Boolean).join(" ");
+  const code = pick("employee_code") || pick("code");
+  return [full, code && `(${code})`].filter(Boolean).join(" ") || String(r.id ?? "");
+}
+
+const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
+
+export function EmployeeSalaryPage({ id }: { id: string }) {
+  const t = useTranslations("salary.assign");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+
+  const employee = useQuery({
+    queryKey: ["employee", id],
+    queryFn: () => api<Record<string, unknown>>(`employees/${id}`),
+  });
+  const key = ["employee-salaries", id];
+  const history = useQuery({
+    queryKey: key,
+    queryFn: () => api<EmployeeSalary[]>(`salary/employee-salaries?employee=${id}`),
+  });
+  const structures = useList<SalaryStructure>("salary/structures");
+  const components = useList<SalaryComponent>("salary/components");
+
+  const [assigning, setAssigning] = useState(false);
+  const [viewing, setViewing] = useState<EmployeeSalary | null>(null);
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { structure: "", annual_ctc: "", effective_from: today() },
+  });
+  const errors = form.formState.errors;
+  const req = c("required");
+
+  const create = useMutation({
+    mutationFn: (data: Record<string, unknown>) =>
+      api<EmployeeSalary>("salary/employee-salaries", { method: "POST", json: data }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  });
+
+  if (history.isPending || structures.isPending || components.isPending) {
+    return <Skeleton className="h-64 w-full" />;
+  }
+  if (history.isError || structures.isError || components.isError) {
+    return (
+      <p className="text-sm text-destructive">
+        {describeError(history.error ?? structures.error ?? components.error)}
+      </p>
+    );
+  }
+
+  const allStructures = structures.data;
+  const structureName = (sid: unknown) =>
+    allStructures.find((s) => String(s.id) === String(sid))?.name ?? String(sid);
+  const componentName = (code: string) => components.data.find((x) => x.code === code)?.name ?? code;
+  const activeStructures = allStructures.filter((s) => s.is_active);
+
+  const rows = [...history.data].sort(
+    (a, b) => b.effective_from.localeCompare(a.effective_from) || Number(b.id) - Number(a.id),
+  );
+  const currentId = rows.find((r) => r.effective_from <= today())?.id;
+
+  function openAssign() {
+    form.reset({ structure: "", annual_ctc: "", effective_from: today() });
+    setAssigning(true);
+  }
+
+  async function onSubmit(values: Values) {
+    try {
+      await create.mutateAsync({
+        employee: toId(id),
+        structure: toId(values.structure),
+        annual_ctc: values.annual_ctc,
+        effective_from: values.effective_from,
+      });
+      toast.success(c("saved"));
+      setAssigning(false);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  const b = viewing?.breakdown ?? null;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <Link href={`/employees/${id}`} className="text-sm text-muted-foreground hover:underline">
+          {t("back")}
+        </Link>
+        <h1 className="mt-1 text-xl font-semibold">
+          {t("title")}
+          {employee.data ? `: ${employeeLabel(employee.data)}` : ""}
+        </h1>
+      </div>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle>{t("history")}</CardTitle>
+          {writable && (
+            <Button size="sm" onClick={openAssign}>
+              <Plus className="size-4" />
+              {t("assign")}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("appendOnly")}</p>
+          {rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("effectiveFrom")}</TableHead>
+                  <TableHead>{t("structure")}</TableHead>
+                  <TableHead className="text-right">{t("annualCtc")}</TableHead>
+                  <TableHead className="text-right">{t("monthlyCtc")}</TableHead>
+                  <TableHead>{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell>
+                      {r.effective_from}{" "}
+                      {r.id === currentId && <Badge variant="secondary">{t("current")}</Badge>}
+                    </TableCell>
+                    <TableCell>{structureName(r.structure)}</TableCell>
+                    <TableCell className="text-right">{money(r.annual_ctc)}</TableCell>
+                    <TableCell className="text-right">{money(r.breakdown?.monthly_ctc)}</TableCell>
+                    <TableCell>
+                      <Button variant="ghost" size="sm" onClick={() => setViewing(r)}>
+                        <Eye className="size-4" />
+                        {t("view")}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={assigning} onOpenChange={(open) => !open && setAssigning(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("assignTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField
+              id="es-structure"
+              label={t("structure")}
+              hint={activeStructures.length === 0 ? t("noStructures") : undefined}
+              error={fieldError(errors.structure, req)}
+            >
+              <NativeSelect id="es-structure" {...form.register("structure")}>
+                <option value="">{c("choose")}</option>
+                {activeStructures.map((s) => (
+                  <option key={s.id} value={String(s.id)}>
+                    {s.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField
+              id="es-ctc"
+              label={t("annualCtc")}
+              hint={t("ctcHint")}
+              error={fieldError(errors.annual_ctc, req, t("invalidAmount"))}
+            >
+              <Input id="es-ctc" inputMode="decimal" {...form.register("annual_ctc")} />
+            </FormField>
+            <FormField
+              id="es-date"
+              label={t("effectiveFrom")}
+              error={fieldError(errors.effective_from, req)}
+            >
+              <Input id="es-date" type="date" {...form.register("effective_from")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAssigning(false)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={viewing !== null} onOpenChange={(open) => !open && setViewing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("breakdownTitle")}</DialogTitle>
+          </DialogHeader>
+          {!b || !b.components ? (
+            <p className="text-sm text-muted-foreground">{t("noBreakdown")}</p>
+          ) : (
+            <div className="space-y-3">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("component")}</TableHead>
+                    <TableHead className="text-right">{t("monthlyAmount")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {Object.entries(b.components).map(([code, amount]) => (
+                    <TableRow key={code}>
+                      <TableCell>
+                        {componentName(code)} <span className="text-muted-foreground">({code})</span>
+                      </TableCell>
+                      <TableCell className="text-right">{money(amount)}</TableCell>
+                    </TableRow>
+                  ))}
+                  <TableRow>
+                    <TableCell className="font-medium">{t("monthlyCtc")}</TableCell>
+                    <TableCell className="text-right font-medium">{money(b.monthly_ctc)}</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+              <dl className="grid grid-cols-2 gap-1 text-sm">
+                <dt className="text-muted-foreground">{t("wages")}</dt>
+                <dd className="text-right">{money(b.wages)}</dd>
+                <dt className="text-muted-foreground">{t("excluded")}</dt>
+                <dd className="text-right">{money(b.excluded_components)}</dd>
+                <dt className="text-muted-foreground">{t("statutory")}</dt>
+                <dd className="text-right">{money(b.statutory_wages)}</dd>
+              </dl>
+              <Badge variant={b.wage_rule_ok ? "secondary" : "destructive"}>
+                {b.wage_rule_ok ? t("ruleOk") : t("ruleFail")}
+              </Badge>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewing(null)}>
+              {c("cancel")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+===== src\components\leave-balances.tsx =====
+"use client";
+
+import { useState } from "react";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Gift } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api } from "@/lib/api";
+import { useList } from "@/lib/crud";
+import { describeError } from "@/lib/errors";
+import { leaveYearFor, type LeaveBalance, type LeaveType } from "@/lib/leave-models";
+import { canManage } from "@/lib/roles";
+import { useMe } from "@/lib/use-me";
+import { useEmployeeNames } from "@/lib/use-employees";
+
+export function LeaveBalances() {
+  const t = useTranslations("attendance.balances");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { staff, nameOf } = useEmployeeNames();
+
+  const list = useList<LeaveBalance>("attendance/leave-balances");
+  const types = useList<LeaveType>("attendance/leave-types");
+  const [year, setYear] = useState(String(leaveYearFor()));
+  const [search, setSearch] = useState("");
+  const [granting, setGranting] = useState(false);
+
+  const grant = useMutation({
+    mutationFn: (y: number) =>
+      api<{ created: number }>("attendance/leave-balances/grant", { method: "POST", json: { leave_year: y } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["attendance/leave-balances"] }),
+  });
+
+  async function onGrant() {
+    try {
+      const res = await grant.mutateAsync(Number(year));
+      toast.success(t("granted", { count: res.created }));
+      setGranting(false);
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  const typeName = (id: unknown) => types.data?.find((x) => String(x.id) === String(id))?.name ?? String(id);
+  const rows = (list.data ?? [])
+    .filter((b) => String(b.leave_year) === year)
+    .filter((b) => !search || nameOf(b.employee).toLowerCase().includes(search.toLowerCase()));
+  const validYear = /^\d{4}$/.test(year);
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="number"
+              aria-label={t("year")}
+              className="w-28"
+              value={year}
+              onChange={(e) => setYear(e.target.value)}
+            />
+            {staff && (
+              <Input
+                aria-label={t("search")}
+                placeholder={t("search")}
+                className="w-48"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            )}
+            {writable && (
+              <Button size="sm" disabled={!validYear} onClick={() => setGranting(true)}>
+                <Gift className="size-4" />
+                {t("grant")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("yearHint", { year, next: Number(year) + 1 })}</p>
+          {list.isPending || types.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError || types.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error ?? types.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {staff && <TableHead>{t("employee")}</TableHead>}
+                  <TableHead>{t("type")}</TableHead>
+                  <TableHead className="text-right">{t("opening")}</TableHead>
+                  <TableHead className="text-right">{t("credited")}</TableHead>
+                  <TableHead className="text-right">{t("used")}</TableHead>
+                  <TableHead className="text-right">{t("available")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((b) => (
+                  <TableRow key={b.id}>
+                    {staff && <TableCell className="font-medium">{nameOf(b.employee)}</TableCell>}
+                    <TableCell>{typeName(b.leave_type)}</TableCell>
+                    <TableCell className="text-right">{b.opening}</TableCell>
+                    <TableCell className="text-right">{b.credited}</TableCell>
+                    <TableCell className="text-right">{b.used}</TableCell>
+                    <TableCell className="text-right font-medium">{b.available}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={granting} onOpenChange={(open) => !open && setGranting(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("grantTitle", { year })}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">{t("grantText", { year, next: Number(year) + 1 })}</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setGranting(false)}>
+              {c("cancel")}
+            </Button>
+            <Button onClick={onGrant} disabled={grant.isPending}>
+              {t("grant")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\leave-requests.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Ban, Check, Plus, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useList } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import type { LeaveRequest, LeaveType } from "@/lib/leave-models";
+import { canManage } from "@/lib/roles";
+import { useMe } from "@/lib/use-me";
+import { useEmployeeNames } from "@/lib/use-employees";
+
+const schema = z.object({
+  employee: z.string(),
+  leave_type: z.string().min(1),
+  from_date: z.string().min(1),
+  to_date: z.string().min(1),
+  days: z.string().trim().regex(/^\d+(\.[05])?$/),
+  reason: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+type Action = "approve" | "reject" | "cancel";
+
+const today = () => new Date().toLocaleDateString("en-CA");
+const EMPTY = (): Values => ({ employee: "", leave_type: "", from_date: today(), to_date: today(), days: "1", reason: "" });
+
+export function LeaveRequests() {
+  const t = useTranslations("attendance.requests");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const manager = me ? canManage(me.role) : false;
+  const isEmployee = me?.role === "employee";
+  const { staff, employees, nameOf } = useEmployeeNames();
+
+  const list = useList<LeaveRequest>("attendance/leave-requests");
+  const types = useList<LeaveType>("attendance/leave-types");
+  const [status, setStatus] = useState("");
+  const [applying, setApplying] = useState(false);
+  const [decision, setDecision] = useState<{ action: Action; item: LeaveRequest } | null>(null);
+  const [note, setNote] = useState("");
+
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: EMPTY() });
+  const errors = form.formState.errors;
+  const req = c("required");
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["attendance/leave-requests"] });
+    qc.invalidateQueries({ queryKey: ["attendance/leave-balances"] });
+  };
+  const create = useMutation({
+    mutationFn: (data: Record<string, unknown>) =>
+      api<LeaveRequest>("attendance/leave-requests", { method: "POST", json: data }),
+    onSuccess: refresh,
+  });
+  const decide = useMutation({
+    mutationFn: ({ action, id, note }: { action: Action; id: LeaveRequest["id"]; note: string }) =>
+      api<LeaveRequest>(`attendance/leave-requests/${id}/${action}`, { method: "POST", json: { note } }),
+    onSuccess: refresh,
+  });
+
+  const typeName = (id: unknown) => types.data?.find((x) => String(x.id) === String(id))?.name ?? String(id);
+  const activeTypes = (types.data ?? []).filter((x) => x.is_active);
+  const rows = (list.data ?? []).filter((r) => !status || r.status === status);
+
+  async function onSubmit(v: Values) {
+    if (!isEmployee && !v.employee) {
+      form.setError("employee", { message: req });
+      return;
+    }
+    if (v.to_date < v.from_date) {
+      form.setError("to_date", { message: t("endBeforeStart") });
+      return;
+    }
+    if (v.from_date.slice(0, 7) !== v.to_date.slice(0, 7)) {
+      form.setError("to_date", { message: t("twoMonths") });
+      return;
+    }
+    const span = (Date.parse(v.to_date) - Date.parse(v.from_date)) / 86400000 + 1;
+    if (Number(v.days) <= 0 || Number(v.days) > span) {
+      form.setError("days", { message: t("daysRange", { span }) });
+      return;
+    }
+    try {
+      await create.mutateAsync({
+        leave_type: toId(v.leave_type),
+        from_date: v.from_date,
+        to_date: v.to_date,
+        days: v.days,
+        reason: v.reason,
+        ...(isEmployee ? {} : { employee: toId(v.employee) }),
+      });
+      toast.success(t("created"));
+      setApplying(false);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  async function onDecide() {
+    if (!decision) return;
+    try {
+      await decide.mutateAsync({ action: decision.action, id: decision.item.id, note });
+      toast.success(t(`done.${decision.action}`));
+      setDecision(null);
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  function openDecision(action: Action, item: LeaveRequest) {
+    setNote("");
+    setDecision({ action, item });
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex items-center gap-2">
+            <NativeSelect aria-label={t("status")} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">{t("allStatuses")}</option>
+              {["pending", "approved", "rejected", "cancelled"].map((s) => (
+                <option key={s} value={s}>
+                  {t(`statusValues.${s}`)}
+                </option>
+              ))}
+            </NativeSelect>
+            <Button
+              size="sm"
+              onClick={() => {
+                form.reset(EMPTY());
+                setApplying(true);
+              }}
+            >
+              <Plus className="size-4" />
+              {t("apply")}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {list.isPending || types.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError || types.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error ?? types.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("noRows")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {staff && <TableHead>{t("employee")}</TableHead>}
+                  <TableHead>{t("type")}</TableHead>
+                  <TableHead>{t("from")}</TableHead>
+                  <TableHead>{t("to")}</TableHead>
+                  <TableHead className="text-right">{t("days")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead>{t("reason")}</TableHead>
+                  <TableHead className="w-28 text-right">{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => {
+                  const canCancel = (r.status === "pending" && (manager || isEmployee)) || (r.status === "approved" && manager);
+                  return (
+                    <TableRow key={r.id}>
+                      {staff && <TableCell className="font-medium">{nameOf(r.employee)}</TableCell>}
+                      <TableCell>{typeName(r.leave_type)}</TableCell>
+                      <TableCell>{r.from_date}</TableCell>
+                      <TableCell>{r.to_date}</TableCell>
+                      <TableCell className="text-right">{r.days}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            r.status === "approved" ? "secondary" : r.status === "rejected" ? "destructive" : "outline"
+                          }
+                        >
+                          {t(`statusValues.${r.status}`)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-48 truncate">
+                        {r.reason || "-"}
+                        {r.decision_note && (
+                          <span className="block text-xs text-muted-foreground">{r.decision_note}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {manager && r.status === "pending" && (
+                          <>
+                            <Button variant="ghost" size="sm" aria-label={t("approve")} onClick={() => openDecision("approve", r)}>
+                              <Check className="size-4" />
+                            </Button>
+                            <Button variant="ghost" size="sm" aria-label={t("reject")} onClick={() => openDecision("reject", r)}>
+                              <X className="size-4" />
+                            </Button>
+                          </>
+                        )}
+                        {canCancel && (
+                          <Button variant="ghost" size="sm" aria-label={t("cancel")} onClick={() => openDecision("cancel", r)}>
+                            <Ban className="size-4" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={applying} onOpenChange={(open) => !open && setApplying(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("applyTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            {!isEmployee && (
+              <FormField id="lr-employee" label={t("employee")} error={fieldError(errors.employee, req)}>
+                <NativeSelect id="lr-employee" {...form.register("employee")}>
+                  <option value="">{c("choose")}</option>
+                  {employees
+                    .filter((e) => !isExited(e))
+                    .map((e) => (
+                      <option key={e.id} value={String(e.id)}>
+                        {employeeLabel(e)}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </FormField>
+            )}
+            <FormField
+              id="lr-type"
+              label={t("type")}
+              hint={activeTypes.length === 0 ? t("noTypes") : undefined}
+              error={fieldError(errors.leave_type, req)}
+            >
+              <NativeSelect id="lr-type" {...form.register("leave_type")}>
+                <option value="">{c("choose")}</option>
+                {activeTypes.map((x) => (
+                  <option key={x.id} value={String(x.id)}>
+                    {x.name} ({x.code})
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField id="lr-from" label={t("from")} error={fieldError(errors.from_date, req)}>
+                <Input id="lr-from" type="date" {...form.register("from_date")} />
+              </FormField>
+              <FormField id="lr-to" label={t("to")} error={fieldError(errors.to_date, req)}>
+                <Input id="lr-to" type="date" {...form.register("to_date")} />
+              </FormField>
+            </div>
+            <FormField
+              id="lr-days"
+              label={t("days")}
+              hint={t("daysHint")}
+              error={fieldError(errors.days, req, t("invalidDays"))}
+            >
+              <Input id="lr-days" inputMode="decimal" {...form.register("days")} />
+            </FormField>
+            <FormField id="lr-reason" label={t("reason")} error={fieldError(errors.reason, req)}>
+              <Input id="lr-reason" {...form.register("reason")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setApplying(false)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {t("submit")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={decision !== null} onOpenChange={(open) => !open && setDecision(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{decision ? t(`decideTitle.${decision.action}`) : ""}</DialogTitle>
+          </DialogHeader>
+          {decision && (
+            <div className="space-y-3">
+              <p className="text-sm">
+                {t("decideText", {
+                  who: staff ? nameOf(decision.item.employee) : typeName(decision.item.leave_type),
+                  from: decision.item.from_date,
+                  to: decision.item.to_date,
+                  days: decision.item.days,
+                })}
+              </p>
+              <Input placeholder={t("notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDecision(null)}>
+              {c("cancel")}
+            </Button>
+            <Button onClick={onDecide} disabled={decide.isPending}>
+              {decision ? t(decision.action) : ""}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\payroll-adjustments.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useChoices } from "@/lib/choices";
+import { useList, useRemove, useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { PayrollAdjustment, PayrollRun } from "@/lib/payroll-types";
+import { canManage } from "@/lib/roles";
+import { MONEY_RE } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const PATH = "payroll/adjustments";
+const KNOWN = ["bonus", "arrears", "overtime", "reimbursement", "other_earning", "advance_recovery", "other_deduction"];
+const DEDUCTIONS = ["advance_recovery", "other_deduction"];
+const CLOSED = ["approved", "locked"];
+
+const schema = z.object({
+  employee: z.string().min(1),
+  month: z.string().min(1),
+  kind: z.string().min(1),
+  amount: z.string().trim().regex(MONEY_RE),
+  is_taxable: z.boolean(),
+  note: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+
+const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+const emptyValues = (): Values => ({ employee: "", month: thisMonth(), kind: "", amount: "", is_taxable: true, note: "" });
+const toPaise = (s: string) => Math.round(Number(s) * 100);
+const fromPaise = (p: number) => (p / 100).toFixed(2);
+
+export function PayrollAdjustments() {
+  const t = useTranslations("payrollAdjustments");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<PayrollAdjustment>(PATH);
+  const remove = useRemove(PATH);
+  const choices = useChoices(PATH, writable);
+  const kinds = choices.data?.kind ?? [];
+  const kindLabel = (v: string) => (KNOWN.includes(v) ? t(`kinds.${v}`) : kinds.find((k) => k.value === v)?.label ?? v);
+
+  const runs = useList<PayrollRun>("payroll/runs");
+  const closedMonths = new Set((runs.data ?? []).filter((r) => CLOSED.includes(r.status)).map((r) => r.month.slice(0, 7)));
+
+  const [month, setMonth] = useState(thisMonth());
+  const [emp, setEmp] = useState("");
+  const list = useQuery({
+    queryKey: [PATH, month, emp],
+    queryFn: () => {
+      const q = [month && `month=${month}-01`, emp && `employee=${emp}`].filter(Boolean).join("&");
+      return api<PayrollAdjustment[]>(q ? `${PATH}?${q}` : PATH);
+    },
+  });
+
+  const [editing, setEditing] = useState<PayrollAdjustment | "new" | null>(null);
+  const [deleting, setDeleting] = useState<PayrollAdjustment | null>(null);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: emptyValues() });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const kind = form.watch("kind");
+  const isDeduction = DEDUCTIONS.includes(kind);
+  const editingItem = editing !== null && editing !== "new" ? editing : null;
+
+  function openForm(item: PayrollAdjustment | "new") {
+    form.reset(
+      item === "new"
+        ? { ...emptyValues(), month: month || thisMonth(), employee: emp }
+        : {
+            employee: String(item.employee),
+            month: item.month.slice(0, 7),
+            kind: item.kind,
+            amount: item.amount,
+            is_taxable: item.is_taxable,
+            note: item.note,
+          },
+    );
+    setEditing(item);
+  }
+
+  function refreshRuns() {
+    // a calculated run goes back to draft when an adjustment changes
+    qc.invalidateQueries({ queryKey: ["payroll/runs"] });
+  }
+
+  async function onSubmit(v: Values) {
+    if (closedMonths.has(v.month)) {
+      form.setError("month", { message: t("closedMonth", { month: monthLabel(`${v.month}-01`) }) });
+      return;
+    }
+    try {
+      await save.mutateAsync({
+        id: editingItem ? editingItem.id : undefined,
+        data: {
+          employee: toId(v.employee),
+          month: `${v.month}-01`,
+          kind: v.kind,
+          amount: v.amount,
+          is_taxable: DEDUCTIONS.includes(v.kind) ? false : v.is_taxable,
+          note: v.note,
+        },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+      refreshRuns();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    try {
+      await remove.mutateAsync(deleting.id);
+      toast.success(c("deleted"));
+      refreshRuns();
+    } catch (e) {
+      toast.error(describeError(e));
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  const rows = list.data ?? [];
+  const earnings = rows.filter((a) => !DEDUCTIONS.includes(a.kind)).reduce((n, a) => n + toPaise(a.amount), 0);
+  const deductions = rows.filter((a) => DEDUCTIONS.includes(a.kind)).reduce((n, a) => n + toPaise(a.amount), 0);
+  const filterClosed = month !== "" && closedMonths.has(month);
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="month" aria-label={t("month")} className="w-40" value={month} onChange={(e) => setMonth(e.target.value)} />
+            <NativeSelect aria-label={t("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{t("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            {writable && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {c("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {filterClosed && <p className="text-sm text-destructive">{t("closedMonth", { month: monthLabel(`${month}-01`) })}</p>}
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("month")}</TableHead>
+                    <TableHead>{t("employee")}</TableHead>
+                    <TableHead>{t("kind")}</TableHead>
+                    <TableHead className="text-right">{t("amount")}</TableHead>
+                    <TableHead>{t("taxTreatment")}</TableHead>
+                    <TableHead>{t("note")}</TableHead>
+                    {writable && <TableHead className="w-28 text-right">{c("actions")}</TableHead>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((a) => {
+                    const closed = closedMonths.has(a.month.slice(0, 7));
+                    return (
+                      <TableRow key={a.id}>
+                        <TableCell>{monthLabel(a.month)}</TableCell>
+                        <TableCell className="font-medium">
+                          {a.employee_code} {a.employee_name}
+                        </TableCell>
+                        <TableCell>{kindLabel(a.kind)}</TableCell>
+                        <TableCell className="text-right">{money(a.amount)}</TableCell>
+                        <TableCell>{DEDUCTIONS.includes(a.kind) ? "-" : a.is_taxable ? t("taxable") : t("nonTaxable")}</TableCell>
+                        <TableCell className="max-w-48 truncate">{a.note || "-"}</TableCell>
+                        {writable && (
+                          <TableCell className="text-right">
+                            <Button variant="ghost" size="sm" aria-label={c("edit")} disabled={closed} onClick={() => openForm(a)}>
+                              <Pencil className="size-4" />
+                            </Button>
+                            <Button variant="ghost" size="sm" aria-label={c("delete")} disabled={closed} onClick={() => setDeleting(a)}>
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+              <p className="text-sm text-muted-foreground">
+                {t("earnings")}: {money(fromPaise(earnings))} | {t("deductions")}: {money(fromPaise(deductions))}
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            {editingItem ? (
+              <div className="space-y-1 text-sm">
+                <p className="font-medium">
+                  {editingItem.employee_code} {editingItem.employee_name} | {monthLabel(editingItem.month)}
+                </p>
+                <p className="text-xs text-muted-foreground">{t("fixedHint")}</p>
+              </div>
+            ) : (
+              <>
+                <FormField id="pa-employee" label={t("employee")} error={fieldError(errors.employee, req)}>
+                  <NativeSelect id="pa-employee" {...form.register("employee")}>
+                    <option value="">{c("choose")}</option>
+                    {employees
+                      .filter((e) => !isExited(e))
+                      .map((e) => (
+                        <option key={e.id} value={String(e.id)}>
+                          {employeeLabel(e)}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField id="pa-month" label={t("month")} hint={t("monthHint")} error={fieldError(errors.month, req)}>
+                  <Input id="pa-month" type="month" {...form.register("month")} />
+                </FormField>
+              </>
+            )}
+            <FormField id="pa-kind" label={t("kind")} error={fieldError(errors.kind, req)}>
+              <NativeSelect
+                id="pa-kind"
+                disabled={choices.isPending}
+                {...form.register("kind", { onChange: (e) => form.setValue("is_taxable", e.target.value !== "reimbursement") })}
+              >
+                <option value="">{choices.isPending ? c("loading") : c("choose")}</option>
+                {kinds.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {kindLabel(k.value)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="pa-amount" label={t("amount")} error={fieldError(errors.amount, req, t("invalidAmount"))}>
+              <Input id="pa-amount" inputMode="decimal" {...form.register("amount")} />
+            </FormField>
+            {kind !== "" && !isDeduction && (
+              <FormField id="pa-taxable" label={t("taxTreatment")} hint={t("taxableHelp")}>
+                <label className="flex items-center gap-2 text-sm">
+                  <input id="pa-taxable" type="checkbox" className="size-4" {...form.register("is_taxable")} />
+                  {t("taxableCheck")}
+                </label>
+              </FormField>
+            )}
+            <FormField id="pa-note" label={t("note")} error={fieldError(errors.note, req)}>
+              <Input id="pa-note" {...form.register("note")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("deleteTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">
+            {c("confirmDelete", {
+              name: deleting ? `${kindLabel(deleting.kind)} ${money(deleting.amount)} - ${deleting.employee_name}` : "",
+            })}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>
+              {c("cancel")}
+            </Button>
+            <Button variant="destructive" onClick={confirmDelete} disabled={remove.isPending}>
+              {c("delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\settlement-form.tsx =====
+"use client";
+
+import { useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { useChoices } from "@/lib/choices";
+import { useList, useSave } from "@/lib/crud";
+import { employeeLabel } from "@/lib/employee-label";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import type { Settlement } from "@/lib/settlement-types";
+import { useEmployeeNames } from "@/lib/use-employees";
+
+const days = z.string().trim().regex(/^\d+(\.\d)?$/);
+const optDays = z.string().trim().regex(/^(\d+(\.\d)?)?$/);
+const optMoney = z.string().trim().regex(/^(\d+(\.\d{1,2})?)?$/);
+const schema = z.object({
+  employee: z.string(),
+  exit_reason: z.string().min(1),
+  notice_days_required: days,
+  notice_days_served: days,
+  leave_days_cap: optDays,
+  leave_days_override: optDays,
+  gratuity_override: optMoney,
+});
+type Values = z.infer<typeof schema>;
+const EMPTY: Values = {
+  employee: "",
+  exit_reason: "",
+  notice_days_required: "0",
+  notice_days_served: "0",
+  leave_days_cap: "",
+  leave_days_override: "",
+  gratuity_override: "",
+};
+
+export function SettlementFormDialog({
+  open,
+  onClose,
+  settlement,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  settlement?: Settlement;
+  onSaved?: (s: Settlement) => void;
+}) {
+  const t = useTranslations("settlements.form");
+  const c = useTranslations("common");
+  const { employees } = useEmployeeNames();
+  const existing = useList<Settlement>("settlements/records");
+  const choices = useChoices("settlements/records", open);
+  const reasons = choices.data?.exit_reason ?? [];
+  const save = useSave<Settlement>("settlements/records");
+
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const isNew = !settlement;
+
+  useEffect(() => {
+    if (!open) return;
+    form.reset(
+      settlement
+        ? {
+            employee: String(settlement.employee),
+            exit_reason: settlement.exit_reason,
+            notice_days_required: settlement.notice_days_required,
+            notice_days_served: settlement.notice_days_served,
+            leave_days_cap: settlement.leave_days_cap ?? "",
+            leave_days_override: settlement.leave_days_override ?? "",
+            gratuity_override: settlement.gratuity_override ?? "",
+          }
+        : EMPTY,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, settlement?.id]);
+
+  const taken = new Set((existing.data ?? []).map((s) => String(s.employee)));
+
+  async function onSubmit(v: Values) {
+    if (isNew && !v.employee) return form.setError("employee", { message: req });
+    const data: Record<string, unknown> = {
+      exit_reason: v.exit_reason,
+      notice_days_required: v.notice_days_required,
+      notice_days_served: v.notice_days_served,
+      leave_days_cap: v.leave_days_cap || null,
+      leave_days_override: v.leave_days_override || null,
+      gratuity_override: v.gratuity_override || null,
+    };
+    if (isNew) data.employee = toId(v.employee);
+    try {
+      const saved = await save.mutateAsync({ id: settlement?.id, data });
+      toast.success(c("saved"));
+      onSaved?.(saved);
+      onClose();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{isNew ? t("addTitle") : t("editTitle")}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          {isNew && (
+            <FormField id="st-employee" label={t("employee")} hint={t("employeeHint")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="st-employee" {...form.register("employee")}>
+                <option value="">{c("choose")}</option>
+                {employees
+                  .filter((e) => !taken.has(String(e.id)))
+                  .map((e) => (
+                    <option key={e.id} value={String(e.id)}>
+                      {employeeLabel(e)}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </FormField>
+          )}
+          <FormField id="st-reason" label={t("reason")} error={fieldError(errors.exit_reason, req)}>
+            <NativeSelect id="st-reason" disabled={choices.isPending} {...form.register("exit_reason")}>
+              <option value="">{choices.isPending ? c("loading") : c("choose")}</option>
+              {reasons.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </FormField>
+          <div className="grid grid-cols-2 gap-3">
+            <FormField id="st-required" label={t("noticeRequired")} error={fieldError(errors.notice_days_required, req, t("invalidDays"))}>
+              <Input id="st-required" inputMode="decimal" {...form.register("notice_days_required")} />
+            </FormField>
+            <FormField id="st-served" label={t("noticeServed")} error={fieldError(errors.notice_days_served, req, t("invalidDays"))}>
+              <Input id="st-served" inputMode="decimal" {...form.register("notice_days_served")} />
+            </FormField>
+          </div>
+          <FormField id="st-cap" label={t("leaveCap")} hint={t("optional")} error={fieldError(errors.leave_days_cap, req, t("invalidDays"))}>
+            <Input id="st-cap" inputMode="decimal" {...form.register("leave_days_cap")} />
+          </FormField>
+          <FormField id="st-override" label={t("leaveOverride")} hint={t("optional")} error={fieldError(errors.leave_days_override, req, t("invalidDays"))}>
+            <Input id="st-override" inputMode="decimal" {...form.register("leave_days_override")} />
+          </FormField>
+          <FormField id="st-gratuity" label={t("gratuityOverride")} hint={t("optional")} error={fieldError(errors.gratuity_override, req, t("invalidAmount"))}>
+            <Input id="st-gratuity" inputMode="decimal" {...form.register("gratuity_override")} />
+          </FormField>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {c("cancel")}
+            </Button>
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              {c("save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+===== src\components\tax-adjustments.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useChoices } from "@/lib/choices";
+import { useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import { canManage } from "@/lib/roles";
+import { MONEY_RE, type Adjustment } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const schema = z.object({
+  employee: z.string().min(1),
+  month: z.string().min(1),
+  kind: z.string().min(1),
+  amount: z.string().trim().regex(MONEY_RE),
+  description: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+
+export function TaxAdjustments() {
+  const ta = useTranslations("tax");
+  const t = useTranslations("tax.adjustments");
+  const c = useTranslations("common");
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<Adjustment>("tax/adjustments");
+  const choices = useChoices("tax/adjustments", writable);
+  const kinds = choices.data?.kind ?? [];
+  const kindLabel = (v: string) => kinds.find((k) => k.value === v)?.label ?? v;
+
+  const [month, setMonth] = useState("");
+  const [emp, setEmp] = useState("");
+  const list = useQuery({
+    queryKey: ["tax/adjustments", month, emp],
+    queryFn: () => {
+      const q = [month && `month=${month}-01`, emp && `employee=${emp}`].filter(Boolean).join("&");
+      return api<Adjustment[]>(q ? `tax/adjustments?${q}` : "tax/adjustments");
+    },
+  });
+
+  const [editing, setEditing] = useState<Adjustment | "new" | null>(null);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { employee: "", month: thisMonth(), kind: "", amount: "", description: "" } });
+  const errors = form.formState.errors;
+  const req = c("required");
+
+  function openForm(item: Adjustment | "new") {
+    form.reset(
+      item === "new"
+        ? { employee: "", month: thisMonth(), kind: "", amount: "", description: "" }
+        : { employee: String(item.employee), month: item.month.slice(0, 7), kind: item.kind, amount: item.amount, description: item.description },
+    );
+    setEditing(item);
+  }
+
+  async function onSubmit(v: Values) {
+    try {
+      await save.mutateAsync({
+        id: editing !== null && editing !== "new" ? editing.id : undefined,
+        data: { employee: toId(v.employee), month: `${v.month}-01`, kind: v.kind, amount: v.amount, description: v.description },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="month" aria-label={t("month")} className="w-40" value={month} onChange={(e) => setMonth(e.target.value)} />
+            <NativeSelect aria-label={ta("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{ta("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            {writable && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {c("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : list.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("month")}</TableHead>
+                  <TableHead>{ta("employee")}</TableHead>
+                  <TableHead>{t("kind")}</TableHead>
+                  <TableHead className="text-right">{t("amount")}</TableHead>
+                  <TableHead>{t("description")}</TableHead>
+                  {writable && <TableHead className="w-16 text-right">{c("actions")}</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.data.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell>{monthLabel(a.month)}</TableCell>
+                    <TableCell className="font-medium">{nameOf(a.employee)}</TableCell>
+                    <TableCell>{kindLabel(a.kind)}</TableCell>
+                    <TableCell className="text-right">{money(a.amount)}</TableCell>
+                    <TableCell className="max-w-48 truncate">{a.description || "-"}</TableCell>
+                    {writable && (
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" aria-label={c("edit")} onClick={() => openForm(a)}>
+                          <Pencil className="size-4" />
+                        </Button>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField id="ad-employee" label={ta("employee")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="ad-employee" disabled={editing !== "new"} {...form.register("employee")}>
+                <option value="">{c("choose")}</option>
+                {employees
+                  .filter((e) => !isExited(e) || (editing !== null && editing !== "new" && String(editing.employee) === String(e.id)))
+                  .map((e) => (
+                    <option key={e.id} value={String(e.id)}>
+                      {employeeLabel(e)}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ad-month" label={t("month")} hint={t("monthHint")} error={fieldError(errors.month, req)}>
+              <Input id="ad-month" type="month" {...form.register("month")} />
+            </FormField>
+            <FormField id="ad-kind" label={t("kind")} error={fieldError(errors.kind, req)}>
+              <NativeSelect id="ad-kind" disabled={choices.isPending} {...form.register("kind")}>
+                <option value="">{choices.isPending ? c("loading") : c("choose")}</option>
+                {kinds.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {k.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ad-amount" label={t("amount")} error={fieldError(errors.amount, req, t("invalidAmount"))}>
+              <Input id="ad-amount" inputMode="decimal" {...form.register("amount")} />
+            </FormField>
+            <FormField id="ad-desc" label={t("description")} error={fieldError(errors.description, req)}>
+              <Input id="ad-desc" {...form.register("description")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\tax-computations.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { describeError } from "@/lib/errors";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import { currentTaxYear, type Computation } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+
+export function TaxComputations() {
+  const ta = useTranslations("tax");
+  const t = useTranslations("tax.computations");
+  const { employees, nameOf } = useEmployeeNames();
+  const [year, setYear] = useState(String(currentTaxYear()));
+  const [emp, setEmp] = useState("");
+  const validYear = /^\d{4}$/.test(year);
+  const list = useQuery({
+    queryKey: ["tax/computations", year, emp],
+    enabled: validYear,
+    queryFn: () => api<Computation[]>(`tax/computations?tax_year=${year}${emp ? `&employee=${emp}` : ""}`),
+  });
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>{t("title")}</CardTitle>
+        <div className="flex items-center gap-2">
+          <Input type="number" aria-label={ta("year")} className="w-24" value={year} onChange={(e) => setYear(e.target.value)} />
+          <NativeSelect aria-label={ta("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+            <option value="">{ta("allEmployees")}</option>
+            {employees.map((e) => (
+              <option key={e.id} value={String(e.id)}>
+                {nameOf(e.id)}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">{t("hint")}</p>
+        {!validYear ? (
+          <p className="text-sm text-muted-foreground">{ta("pickYear")}</p>
+        ) : list.isPending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : list.isError ? (
+          <p className="text-sm text-destructive">{describeError(list.error)}</p>
+        ) : list.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("none")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("month")}</TableHead>
+                <TableHead>{ta("employee")}</TableHead>
+                <TableHead>{t("regime")}</TableHead>
+                <TableHead className="text-right">{t("taxableMonth")}</TableHead>
+                <TableHead className="text-right">{t("taxableAnnual")}</TableHead>
+                <TableHead className="text-right">{t("annualTax")}</TableHead>
+                <TableHead className="text-right">{t("tds")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.data.map((x) => (
+                <TableRow key={x.id}>
+                  <TableCell>{monthLabel(x.month)}</TableCell>
+                  <TableCell className="font-medium">{nameOf(x.employee)}</TableCell>
+                  <TableCell>{x.regime}</TableCell>
+                  <TableCell className="text-right">{money(x.taxable_income_month)}</TableCell>
+                  <TableCell className="text-right">{money(x.taxable_income_annual)}</TableCell>
+                  <TableCell className="text-right">{money(x.annual_tax)}</TableCell>
+                  <TableCell className="text-right font-medium">{money(x.tds_amount)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+===== src\components\tax-declarations.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { canManage } from "@/lib/roles";
+import { currentTaxYear, MONEY_RE, type Declaration, type DeductionCategory } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+type Action = "verify" | "reject" | "unverify";
+type Cat = DeductionCategory & { name?: string };
+
+const schema = z.object({
+  employee: z.string(),
+  category: z.string(),
+  declared_amount: z.string().trim().regex(MONEY_RE),
+  remarks: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+const EMPTY: Values = { employee: "", category: "", declared_amount: "", remarks: "" };
+
+export function TaxDeclarations() {
+  const ta = useTranslations("tax");
+  const t = useTranslations("tax.declarations");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+
+  const [year, setYear] = useState(String(currentTaxYear()));
+  const [status, setStatus] = useState("pending");
+  const [emp, setEmp] = useState("");
+  const [dlg, setDlg] = useState<{ action: Action; item: Declaration } | null>(null);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [editing, setEditing] = useState<Declaration | "new" | null>(null);
+
+  const validYear = /^\d{4}$/.test(year);
+  const list = useQuery({
+    queryKey: ["tax/declarations", year, emp],
+    enabled: validYear,
+    queryFn: () => api<Declaration[]>(`tax/declarations?tax_year=${year}${emp ? `&employee=${emp}` : ""}`),
+  });
+  const cats = useQuery({
+    queryKey: ["tax/deduction-categories"],
+    enabled: writable,
+    queryFn: () => api<Cat[]>("tax/deduction-categories"),
+  });
+  const catName = (code: string) => cats.data?.find((x) => x.code === code)?.name ?? "";
+
+  const act = useMutation({
+    mutationFn: ({ action, id, body }: { action: Action; id: Declaration["id"]; body: Record<string, unknown> }) =>
+      api<Declaration>(`tax/declarations/${id}/${action}`, { method: "POST", json: body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["tax/declarations"] }),
+  });
+  const saveDecl = useMutation({
+    mutationFn: ({ id, data }: { id?: Declaration["id"]; data: Record<string, unknown> }) =>
+      id === undefined
+        ? api<Declaration>("tax/declarations", { method: "POST", json: data })
+        : api<Declaration>(`tax/declarations/${id}`, { method: "PATCH", json: data }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["tax/declarations"] }),
+  });
+
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const chosenEmployee = form.watch("employee");
+  const usedCats = new Set((list.data ?? []).filter((d) => String(d.employee) === chosenEmployee).map((d) => d.category));
+
+  function open(action: Action, item: Declaration) {
+    setAmount(item.declared_amount);
+    setNote("");
+    setDlg({ action, item });
+  }
+
+  function openForm(item: Declaration | "new") {
+    form.reset(
+      item === "new"
+        ? { ...EMPTY, employee: emp }
+        : { employee: String(item.employee), category: item.category, declared_amount: item.declared_amount, remarks: item.remarks },
+    );
+    setEditing(item);
+  }
+
+  async function onSave(v: Values) {
+    const isNew = editing === "new";
+    if (isNew && !v.employee) return form.setError("employee", { message: req });
+    if (isNew && !v.category) return form.setError("category", { message: req });
+    try {
+      await saveDecl.mutateAsync({
+        id: editing !== null && editing !== "new" ? editing.id : undefined,
+        data: isNew
+          ? { employee: toId(v.employee), tax_year: Number(year), category: v.category, declared_amount: v.declared_amount, remarks: v.remarks }
+          : { declared_amount: v.declared_amount, remarks: v.remarks },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  async function submit() {
+    if (!dlg) return;
+    const body: Record<string, unknown> = {};
+    if (dlg.action === "verify") {
+      if (amount.trim() !== "") {
+        if (!MONEY_RE.test(amount.trim())) return void toast.error(t("invalidAmount"));
+        if (Number(amount) > Number(dlg.item.declared_amount)) return void toast.error(t("tooHigh"));
+        body.verified_amount = amount.trim();
+      }
+      body.note = note;
+    } else if (dlg.action === "reject") {
+      if (!note.trim()) return void toast.error(t("noteRequired"));
+      body.note = note;
+    }
+    try {
+      await act.mutateAsync({ action: dlg.action, id: dlg.item.id, body });
+      toast.success(t(`done.${dlg.action}`));
+      setDlg(null);
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  const rows = (list.data ?? [])
+    .filter((d) => !status || d.status === status)
+    .sort((a, b) => nameOf(a.employee).localeCompare(nameOf(b.employee)) || a.category.localeCompare(b.category));
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="number" aria-label={ta("year")} className="w-24" value={year} onChange={(e) => setYear(e.target.value)} />
+            <NativeSelect aria-label={ta("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{ta("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect aria-label={ta("statusLabel")} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">{ta("allStatuses")}</option>
+              {["pending", "verified", "rejected"].map((s) => (
+                <option key={s} value={s}>
+                  {ta(`statusValues.${s}`)}
+                </option>
+              ))}
+            </NativeSelect>
+            {writable && (
+              <Button size="sm" disabled={!validYear} onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {t("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {!validYear ? (
+            <p className="text-sm text-muted-foreground">{ta("pickYear")}</p>
+          ) : list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{ta("employee")}</TableHead>
+                  <TableHead>{t("category")}</TableHead>
+                  <TableHead className="text-right">{t("declared")}</TableHead>
+                  <TableHead className="text-right">{t("verified")}</TableHead>
+                  <TableHead>{ta("statusLabel")}</TableHead>
+                  <TableHead>{t("remarks")}</TableHead>
+                  {writable && <TableHead className="w-40 text-right">{c("actions")}</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((d) => (
+                  <TableRow key={d.id}>
+                    <TableCell className="font-medium">{nameOf(d.employee)}</TableCell>
+                    <TableCell>
+                      {d.category}
+                      {catName(d.category) && <span className="block text-xs text-muted-foreground">{catName(d.category)}</span>}
+                    </TableCell>
+                    <TableCell className="text-right">{money(d.declared_amount)}</TableCell>
+                    <TableCell className="text-right">{money(d.verified_amount)}</TableCell>
+                    <TableCell>
+                      <Badge variant={d.status === "verified" ? "secondary" : d.status === "rejected" ? "destructive" : "outline"}>
+                        {ta(`statusValues.${d.status}`)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-48 truncate">
+                      {d.remarks || "-"}
+                      {d.verifier_note && <span className="block text-xs text-muted-foreground">{d.verifier_note}</span>}
+                    </TableCell>
+                    {writable && (
+                      <TableCell className="text-right">
+                        {d.status !== "verified" && (
+                          <Button variant="ghost" size="sm" aria-label={c("edit")} onClick={() => openForm(d)}>
+                            <Pencil className="size-4" />
+                          </Button>
+                        )}
+                        {d.status !== "verified" && (
+                          <Button variant="ghost" size="sm" aria-label={t("verify")} onClick={() => open("verify", d)}>
+                            <Check className="size-4" />
+                          </Button>
+                        )}
+                        {d.status !== "rejected" && (
+                          <Button variant="ghost" size="sm" aria-label={t("reject")} onClick={() => open("reject", d)}>
+                            <X className="size-4" />
+                          </Button>
+                        )}
+                        {d.status !== "pending" && (
+                          <Button variant="ghost" size="sm" aria-label={t("unverify")} onClick={() => open("unverify", d)}>
+                            <RotateCcw className="size-4" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSave)} className="space-y-4" noValidate>
+            <p className="text-xs text-muted-foreground">{t("staffHint", { year })}</p>
+            {editing === "new" ? (
+              <>
+                <FormField id="td-employee" label={ta("employee")} error={fieldError(errors.employee, req)}>
+                  <NativeSelect id="td-employee" {...form.register("employee")}>
+                    <option value="">{c("choose")}</option>
+                    {employees
+                      .filter((e) => !isExited(e))
+                      .map((e) => (
+                        <option key={e.id} value={String(e.id)}>
+                          {nameOf(e.id)}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField id="td-category" label={t("category")} error={fieldError(errors.category, req)}>
+                  <NativeSelect id="td-category" {...form.register("category")}>
+                    <option value="">{cats.isPending ? c("loading") : c("choose")}</option>
+                    {(cats.data ?? [])
+                      .filter((x) => !usedCats.has(x.code))
+                      .map((x) => (
+                        <option key={x.code} value={x.code}>
+                          {x.code}
+                          {x.name ? ` - ${x.name}` : ""}
+                          {x.annual_limit ? ` (${t("limit", { amount: money(x.annual_limit) })})` : ""}
+                          {!x.allowed_new ? ` - ${t("oldOnly")}` : ""}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+              </>
+            ) : (
+              <p className="text-sm">
+                {nameOf(editing?.employee ?? 0)}: {editing?.category} {editing ? catName(editing.category) : ""}
+              </p>
+            )}
+            <FormField id="td-declared" label={t("declared")} error={fieldError(errors.declared_amount, req, t("invalidAmount"))}>
+              <Input id="td-declared" inputMode="decimal" {...form.register("declared_amount")} />
+            </FormField>
+            <FormField id="td-remarks" label={t("remarks")} error={fieldError(errors.remarks, req)}>
+              <Input id="td-remarks" {...form.register("remarks")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dlg !== null} onOpenChange={(o) => !o && setDlg(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{dlg ? t(`title_${dlg.action}`) : ""}</DialogTitle>
+          </DialogHeader>
+          {dlg && (
+            <div className="space-y-3">
+              <p className="text-sm">
+                {nameOf(dlg.item.employee)}: {dlg.item.category}
+                {catName(dlg.item.category) ? ` (${catName(dlg.item.category)})` : ""}, {t("declared")} {money(dlg.item.declared_amount)}
+              </p>
+              {dlg.action === "verify" && (
+                <div className="space-y-1">
+                  <label className="text-sm font-medium" htmlFor="td-amount">
+                    {t("amountLabel")}
+                  </label>
+                  <Input id="td-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">{t("amountHint")}</p>
+                </div>
+              )}
+              {dlg.action !== "unverify" ? (
+                <Input
+                  placeholder={dlg.action === "reject" ? t("noteRequiredPlaceholder") : t("notePlaceholder")}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">{t("unverifyText")}</p>
+              )}
+              <p className="text-xs text-muted-foreground">{t("recalcHint")}</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDlg(null)}>
+              {c("cancel")}
+            </Button>
+            <Button onClick={submit} disabled={act.isPending}>
+              {dlg ? t(dlg.action) : ""}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\tax-openings.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { canManage } from "@/lib/roles";
+import { currentTaxYear, MONEY_RE, type Opening } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const amt = z.string().trim().regex(MONEY_RE);
+const schema = z.object({
+  employee: z.string(),
+  taxable_income: amt,
+  tds_deducted: amt,
+  pf_paid: amt,
+  pt_paid: amt,
+  covers_through: z.string(),
+  note: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+const EMPTY: Values = { employee: "", taxable_income: "0", tds_deducted: "0", pf_paid: "0", pt_paid: "0", covers_through: "", note: "" };
+
+export function TaxOpenings() {
+  const ta = useTranslations("tax");
+  const t = useTranslations("tax.openings");
+  const c = useTranslations("common");
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<Opening>("tax/openings");
+
+  const [year, setYear] = useState(String(currentTaxYear()));
+  const validYear = /^\d{4}$/.test(year);
+  const list = useQuery({
+    queryKey: ["tax/openings", year],
+    enabled: validYear,
+    queryFn: () => api<Opening[]>(`tax/openings?tax_year=${year}`),
+  });
+
+  const [editing, setEditing] = useState<Opening | "new" | null>(null);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const bad = t("invalidAmount");
+  const taken = new Set((list.data ?? []).map((o) => String(o.employee)));
+
+  function openForm(item: Opening | "new") {
+    form.reset(
+      item === "new"
+        ? EMPTY
+        : {
+            employee: String(item.employee),
+            taxable_income: item.taxable_income,
+            tds_deducted: item.tds_deducted,
+            pf_paid: item.pf_paid,
+            pt_paid: item.pt_paid,
+            covers_through: item.covers_through?.slice(0, 7) ?? "",
+            note: item.note,
+          },
+    );
+    setEditing(item);
+  }
+
+  async function onSubmit(v: Values) {
+    const isNew = editing === "new";
+    if (isNew && !v.employee) return form.setError("employee", { message: req });
+    const data: Record<string, unknown> = {
+      taxable_income: v.taxable_income,
+      tds_deducted: v.tds_deducted,
+      pf_paid: v.pf_paid,
+      pt_paid: v.pt_paid,
+      covers_through: v.covers_through ? `${v.covers_through}-01` : null,
+      note: v.note,
+    };
+    if (isNew) Object.assign(data, { employee: toId(v.employee), tax_year: Number(year) });
+    try {
+      await save.mutateAsync({ id: editing !== null && editing !== "new" ? editing.id : undefined, data });
+      toast.success(c("saved"));
+      setEditing(null);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  const field = (name: "taxable_income" | "tds_deducted" | "pf_paid" | "pt_paid", label: string) => (
+    <FormField id={`to-${name}`} label={label} error={fieldError(errors[name], req, bad)}>
+      <Input id={`to-${name}`} inputMode="decimal" {...form.register(name)} />
+    </FormField>
+  );
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex items-center gap-2">
+            <Input type="number" aria-label={ta("year")} className="w-24" value={year} onChange={(e) => setYear(e.target.value)} />
+            {writable && validYear && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {c("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {!validYear ? (
+            <p className="text-sm text-muted-foreground">{ta("pickYear")}</p>
+          ) : list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : list.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{ta("employee")}</TableHead>
+                  <TableHead className="text-right">{t("taxableIncome")}</TableHead>
+                  <TableHead className="text-right">{t("tdsDeducted")}</TableHead>
+                  <TableHead className="text-right">{t("pfPaid")}</TableHead>
+                  <TableHead className="text-right">{t("ptPaid")}</TableHead>
+                  <TableHead>{t("coversThrough")}</TableHead>
+                  {writable && <TableHead className="w-16 text-right">{c("actions")}</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.data.map((o) => (
+                  <TableRow key={o.id}>
+                    <TableCell className="font-medium">{nameOf(o.employee)}</TableCell>
+                    <TableCell className="text-right">{money(o.taxable_income)}</TableCell>
+                    <TableCell className="text-right">{money(o.tds_deducted)}</TableCell>
+                    <TableCell className="text-right">{money(o.pf_paid)}</TableCell>
+                    <TableCell className="text-right">{money(o.pt_paid)}</TableCell>
+                    <TableCell>{o.covers_through?.slice(0, 7) ?? "-"}</TableCell>
+                    {writable && (
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" aria-label={c("edit")} onClick={() => openForm(o)}>
+                          <Pencil className="size-4" />
+                        </Button>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle", { year }) : t("editTitle", { year })}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            {editing === "new" ? (
+              <FormField id="to-employee" label={ta("employee")} error={fieldError(errors.employee, req)}>
+                <NativeSelect id="to-employee" {...form.register("employee")}>
+                  <option value="">{c("choose")}</option>
+                  {employees
+                    .filter((e) => !isExited(e) && !taken.has(String(e.id)))
+                    .map((e) => (
+                      <option key={e.id} value={String(e.id)}>
+                        {employeeLabel(e)}
+                      </option>
+                    ))}
+                </NativeSelect>
+              </FormField>
+            ) : (
+              editing !== null && <p className="text-sm font-medium">{nameOf(editing.employee)}</p>
+            )}
+            {field("taxable_income", t("taxableIncome"))}
+            {field("tds_deducted", t("tdsDeducted"))}
+            {field("pf_paid", t("pfPaid"))}
+            {field("pt_paid", t("ptPaid"))}
+            <FormField id="to-covers" label={t("coversThrough")} hint={t("coversHint")} error={fieldError(errors.covers_through, req)}>
+              <Input id="to-covers" type="month" {...form.register("covers_through")} />
+            </FormField>
+            <FormField id="to-note" label={t("note")} error={fieldError(errors.note, req)}>
+              <Input id="to-note" {...form.register("note")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\tax-regimes.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useChoices } from "@/lib/choices";
+import { useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { canManage } from "@/lib/roles";
+import { currentTaxYear, type RegimeChoice } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const schema = z.object({ employee: z.string().min(1), tax_year: z.string().regex(/^\d{4}$/), regime: z.string().min(1) });
+type Values = z.infer<typeof schema>;
+
+export function TaxRegimes() {
+  const ta = useTranslations("tax");
+  const t = useTranslations("tax.regimes");
+  const c = useTranslations("common");
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<RegimeChoice>("tax/regime-choices");
+  const choices = useChoices("tax/regime-choices", writable);
+  const regimes = choices.data?.regime ?? [];
+  const regimeLabel = (v: string) => regimes.find((r) => r.value === v)?.label ?? v;
+
+  const [year, setYear] = useState(String(currentTaxYear()));
+  const validYear = /^\d{4}$/.test(year);
+  const list = useQuery({
+    queryKey: ["tax/regime-choices", year],
+    enabled: validYear,
+    queryFn: () => api<RegimeChoice[]>(`tax/regime-choices?tax_year=${year}`),
+  });
+
+  const [open, setOpen] = useState(false);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { employee: "", tax_year: year, regime: "" } });
+  const errors = form.formState.errors;
+  const req = c("required");
+
+  async function onSubmit(v: Values) {
+    try {
+      await save.mutateAsync({ data: { employee: toId(v.employee), tax_year: Number(v.tax_year), regime: v.regime } });
+      toast.success(c("saved"));
+      setOpen(false);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex items-center gap-2">
+            <Input type="number" aria-label={ta("year")} className="w-24" value={year} onChange={(e) => setYear(e.target.value)} />
+            {writable && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  form.reset({ employee: "", tax_year: year, regime: "" });
+                  setOpen(true);
+                }}
+              >
+                <Plus className="size-4" />
+                {t("set")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {!validYear ? (
+            <p className="text-sm text-muted-foreground">{ta("pickYear")}</p>
+          ) : list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : list.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{ta("employee")}</TableHead>
+                  <TableHead>{t("regime")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.data.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">{nameOf(r.employee)}</TableCell>
+                    <TableCell>{regimeLabel(r.regime)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={open} onOpenChange={(o) => !o && setOpen(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("set")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField id="rg-employee" label={ta("employee")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="rg-employee" {...form.register("employee")}>
+                <option value="">{c("choose")}</option>
+                {employees.filter((e) => !isExited(e)).map((e) => (
+                  <option key={e.id} value={String(e.id)}>
+                    {employeeLabel(e)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="rg-year" label={ta("year")} error={fieldError(errors.tax_year, req, t("invalidYear"))}>
+              <Input id="rg-year" inputMode="numeric" {...form.register("tax_year")} />
+            </FormField>
+            <FormField id="rg-regime" label={t("regime")} hint={t("lockHint")} error={fieldError(errors.regime, req)}>
+              <NativeSelect id="rg-regime" disabled={choices.isPending} {...form.register("regime")}>
+                <option value="">{choices.isPending ? c("loading") : c("choose")}</option>
+                {regimes.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\users-page.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { KeyRound, Pencil, Plus, Power } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useList, useSave } from "@/lib/crud";
+import { isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { dateTime } from "@/lib/month";
+import { USER_ROLES, type UserRec } from "@/lib/user-types";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const schema = z.object({
+  username: z.string().trim().regex(/^[\w.@+-]*$/),
+  first_name: z.string().trim(),
+  last_name: z.string().trim(),
+  email: z.string().trim().regex(/^([^\s@]+@[^\s@]+\.[^\s@]+)?$/),
+  role: z.string().min(1),
+  password: z.string(),
+  employee: z.string(),
+});
+type Values = z.infer<typeof schema>;
+const EMPTY: Values = { username: "", first_name: "", last_name: "", email: "", role: "", password: "", employee: "" };
+
+const pwSchema = z.object({ password: z.string(), confirm: z.string() });
+type PwValues = z.infer<typeof pwSchema>;
+
+function fullName(u: UserRec) {
+  return `${u.first_name} ${u.last_name}`.trim() || "-";
+}
+
+export function UsersPage() {
+  const t = useTranslations("users");
+  const { data: me } = useMe();
+  if (!me) return <Skeleton className="h-40 w-full" />;
+  if (me.role !== "company_admin") return <p className="text-sm text-muted-foreground">{t("adminOnly")}</p>;
+  return <UsersAdmin />;
+}
+
+function UsersAdmin() {
+  const t = useTranslations("users");
+  const r = useTranslations("roles");
+  const c = useTranslations("common");
+  const list = useList<UserRec>("users");
+  const save = useSave<UserRec>("users");
+  const { employees } = useEmployeeNames();
+
+  const [editing, setEditing] = useState<UserRec | "new" | null>(null);
+  const [pwUser, setPwUser] = useState<UserRec | null>(null);
+  const [toggling, setToggling] = useState<UserRec | null>(null);
+
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: EMPTY });
+  const errors = form.formState.errors;
+  const pwForm = useForm<PwValues>({ resolver: zodResolver(pwSchema), defaultValues: { password: "", confirm: "" } });
+  const pwErrors = pwForm.formState.errors;
+  const req = c("required");
+  const isNew = editing === "new";
+
+  const linkable = employees.filter((e) => {
+    const owner = (e as unknown as { user?: number | string | null }).user ?? null;
+    const mine = editing !== null && editing !== "new" && owner !== null && String(owner) === String(editing.id);
+    return mine || (owner === null && !isExited(e));
+  });
+
+  function openForm(u: UserRec | "new") {
+    form.reset(
+      u === "new"
+        ? EMPTY
+        : {
+            username: u.username,
+            first_name: u.first_name,
+            last_name: u.last_name,
+            email: u.email,
+            role: u.role,
+            password: "",
+            employee: u.employee ? String(u.employee.id) : "",
+          },
+    );
+    setEditing(u);
+  }
+
+  async function onSubmit(v: Values) {
+    if (isNew) {
+      if (v.username.length < 3) return form.setError("username", { message: t("usernameShort") });
+      if (v.password.length < 8) return form.setError("password", { message: t("passwordShort") });
+    }
+    const data: Record<string, unknown> = {
+      first_name: v.first_name,
+      last_name: v.last_name,
+      email: v.email,
+      role: v.role,
+      employee: v.employee ? toId(v.employee) : null,
+    };
+    if (isNew) {
+      data.username = v.username;
+      data.password = v.password;
+      if (!v.employee) delete data.employee;
+    }
+    try {
+      await save.mutateAsync({ id: editing !== null && editing !== "new" ? editing.id : undefined, data });
+      toast.success(c("saved"));
+      setEditing(null);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  function openPassword(u: UserRec) {
+    pwForm.reset({ password: "", confirm: "" });
+    setPwUser(u);
+  }
+
+  async function onPassword(v: PwValues) {
+    if (!pwUser) return;
+    if (v.password.length < 8) return pwForm.setError("password", { message: t("passwordShort") });
+    if (v.password !== v.confirm) return pwForm.setError("confirm", { message: t("passwordMismatch") });
+    try {
+      await api(`users/${pwUser.id}/set-password`, { method: "POST", json: { password: v.password } });
+      toast.success(t("passwordSaved"));
+      setPwUser(null);
+    } catch (e) {
+      handleSaveError(pwForm, e);
+    }
+  }
+
+  async function onToggle() {
+    if (!toggling) return;
+    const next = !toggling.is_active;
+    try {
+      await save.mutateAsync({ id: toggling.id, data: { is_active: next } });
+      toast.success(next ? t("done.activate") : t("done.deactivate"));
+    } catch (e) {
+      toast.error(describeError(e));
+    } finally {
+      setToggling(null);
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle>{t("title")}</CardTitle>
+          <Button size="sm" onClick={() => openForm("new")}>
+            <Plus className="size-4" />
+            {t("add")}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : list.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("username")}</TableHead>
+                  <TableHead>{t("name")}</TableHead>
+                  <TableHead>{t("role")}</TableHead>
+                  <TableHead>{t("employee")}</TableHead>
+                  <TableHead>{t("lastLogin")}</TableHead>
+                  <TableHead>{t("statusLabel")}</TableHead>
+                  <TableHead className="w-36 text-right">{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.data.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell className="font-medium">
+                      {u.username} {u.is_self && <Badge variant="outline">{t("you")}</Badge>}
+                    </TableCell>
+                    <TableCell>
+                      {fullName(u)}
+                      {u.email && <span className="block text-xs text-muted-foreground">{u.email}</span>}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{r(u.role)}</Badge>
+                    </TableCell>
+                    <TableCell>{u.employee ? `${u.employee.full_name} (${u.employee.employee_code})` : "-"}</TableCell>
+                    <TableCell>{u.last_login ? dateTime(u.last_login) : t("never")}</TableCell>
+                    <TableCell>
+                      <Badge variant={u.is_active ? "secondary" : "destructive"}>{u.is_active ? t("active") : t("inactive")}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" aria-label={c("edit")} onClick={() => openForm(u)}>
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button variant="ghost" size="sm" aria-label={t("resetPassword")} onClick={() => openPassword(u)}>
+                        <KeyRound className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={u.is_self}
+                        aria-label={u.is_active ? t("deactivate") : t("activate")}
+                        onClick={() => setToggling(u)}
+                      >
+                        <Power className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{isNew ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField id="u-username" label={t("username")} error={fieldError(errors.username, req, t("invalidUsername"))}>
+              <Input id="u-username" autoComplete="off" readOnly={!isNew} {...form.register("username")} />
+            </FormField>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField id="u-first" label={t("firstName")} error={fieldError(errors.first_name, req)}>
+                <Input id="u-first" {...form.register("first_name")} />
+              </FormField>
+              <FormField id="u-last" label={t("lastName")} error={fieldError(errors.last_name, req)}>
+                <Input id="u-last" {...form.register("last_name")} />
+              </FormField>
+            </div>
+            <FormField id="u-email" label={t("email")} error={fieldError(errors.email, req, t("invalidEmail"))}>
+              <Input id="u-email" type="email" {...form.register("email")} />
+            </FormField>
+            <FormField id="u-role" label={t("role")} error={fieldError(errors.role, req)}>
+              <NativeSelect id="u-role" {...form.register("role")}>
+                <option value="">{c("choose")}</option>
+                {USER_ROLES.map((x) => (
+                  <option key={x} value={x}>
+                    {r(x)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            {isNew && (
+              <FormField id="u-password" label={t("password")} hint={t("passwordHint")} error={fieldError(errors.password, req)}>
+                <Input id="u-password" type="password" autoComplete="new-password" {...form.register("password")} />
+              </FormField>
+            )}
+            <FormField id="u-employee" label={t("employee")} hint={t("employeeHint")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="u-employee" {...form.register("employee")}>
+                <option value="">{t("noEmployee")}</option>
+                {linkable.map((e) => (
+                  <option key={e.id} value={String(e.id)}>
+                    {(e as unknown as { employee_code?: string; first_name?: string; last_name?: string }).employee_code}{" "}
+                    {`${(e as unknown as { first_name?: string }).first_name ?? ""} ${(e as unknown as { last_name?: string }).last_name ?? ""}`.trim()}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pwUser !== null} onOpenChange={(o) => !o && setPwUser(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("passwordTitle", { name: pwUser?.username ?? "" })}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={pwForm.handleSubmit(onPassword)} className="space-y-4" noValidate>
+            <FormField id="pw-new" label={t("password")} hint={t("passwordHint")} error={fieldError(pwErrors.password, req)}>
+              <Input id="pw-new" type="password" autoComplete="new-password" {...pwForm.register("password")} />
+            </FormField>
+            <FormField id="pw-confirm" label={t("confirmPassword")} error={fieldError(pwErrors.confirm, req)}>
+              <Input id="pw-confirm" type="password" autoComplete="new-password" {...pwForm.register("confirm")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPwUser(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={pwForm.formState.isSubmitting}>
+                {t("resetPassword")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={toggling !== null} onOpenChange={(o) => !o && setToggling(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{toggling?.is_active ? t("confirm.deactivate.title") : t("confirm.activate.title")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">
+            {toggling?.is_active
+              ? t("confirm.deactivate.text", { name: toggling?.username ?? "" })
+              : t("confirm.activate.text", { name: toggling?.username ?? "" })}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setToggling(null)}>
+              {c("cancel")}
+            </Button>
+            <Button variant={toggling?.is_active ? "destructive" : "default"} onClick={onToggle} disabled={save.isPending}>
+              {toggling?.is_active ? t("deactivate") : t("activate")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

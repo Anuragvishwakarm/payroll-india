@@ -1,0 +1,2214 @@
+
+===== src\components\audit-log.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { describeError } from "@/lib/errors";
+import { dateTime, monthLabel } from "@/lib/month";
+
+type Entry = {
+  id: number | string;
+  created_at: string;
+  username: string;
+  role: string;
+  action: string;
+  run_ref: number | null;
+  run_month: string | null;
+  payslip_ref: number | null;
+  employee_code: string;
+  detail?: string;
+  record_count: number;
+  file_name: string;
+  sha256: string;
+  ip_address: string | null;
+};
+
+const ACTIONS = [
+  "payslip_pdf", "payslips_zip", "bank_file", "salary_register", "run_approved", "run_reopened", "run_locked",
+  "pf_ecr", "esi_return", "pt_challan", "tds_return", "variance_report", "settlement_approved",
+  "settlement_reopened", "settlement_locked", "notice_waiver", "settlement_pdf", "settlement_bank",
+  "decl_verified", "decl_rejected", "decl_unverified", "regime_changed",
+  "user_created", "user_updated", "user_activated", "user_deactivated", "user_password_reset",
+  "adjustment_added", "adjustment_changed", "adjustment_removed",
+  "loan_created", "loan_changed", "loan_approved", "loan_cancelled", "loan_emi_skipped", "loan_closed",
+  "bonus_calculated", "bonus_line_changed", "bonus_posted", "bonus_deleted",
+];
+const LIMIT = 200;
+
+export function AuditLog() {
+  const t = useTranslations("audit");
+  const [action, setAction] = useState("");
+  const list = useQuery({
+    queryKey: ["audit/logs", action],
+    queryFn: () => api<Entry[]>(action ? `audit/logs?action=${action}` : "audit/logs"),
+  });
+  const known = new Set(ACTIONS);
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>{t("title")}</CardTitle>
+        <NativeSelect aria-label={t("action")} value={action} onChange={(e) => setAction(e.target.value)}>
+          <option value="">{t("allActions")}</option>
+          {ACTIONS.map((a) => (
+            <option key={a} value={a}>
+              {t(`actions.${a}`)}
+            </option>
+          ))}
+        </NativeSelect>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">{t("hint", { limit: LIMIT })}</p>
+        {list.isPending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : list.isError ? (
+          <p className="text-sm text-destructive">{describeError(list.error)}</p>
+        ) : list.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("none")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("when")}</TableHead>
+                <TableHead>{t("user")}</TableHead>
+                <TableHead>{t("action")}</TableHead>
+                <TableHead>{t("about")}</TableHead>
+                <TableHead className="text-right">{t("records")}</TableHead>
+                <TableHead>{t("file")}</TableHead>
+                <TableHead>{t("ip")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.data.slice(0, LIMIT).map((e) => (
+                <TableRow key={e.id}>
+                  <TableCell className="whitespace-nowrap">{dateTime(e.created_at)}</TableCell>
+                  <TableCell>
+                    {e.username} <span className="text-xs text-muted-foreground">({e.role})</span>
+                  </TableCell>
+                  <TableCell>{known.has(e.action) ? t(`actions.${e.action}`) : e.action}</TableCell>
+                  <TableCell>
+                    {[e.run_month ? monthLabel(e.run_month) : "", e.employee_code].filter(Boolean).join(", ") || "-"}
+                    {e.detail && <span className="block text-xs text-muted-foreground">{e.detail}</span>}
+                  </TableCell>
+                  <TableCell className="text-right">{e.record_count || "-"}</TableCell>
+                  <TableCell className="max-w-48">
+                    <span className="block truncate">{e.file_name || "-"}</span>
+                    {e.sha256 && (
+                      <span className="block truncate font-mono text-xs text-muted-foreground" title={e.sha256}>
+                        {e.sha256.slice(0, 16)}...
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>{e.ip_address ?? "-"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+===== src\components\loan-parts.tsx =====
+"use client";
+
+import { useTranslations } from "next-intl";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { Loan, LoanInstallment } from "@/lib/payroll-types";
+
+const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+
+/** A scheduled EMI whose month has passed was not deducted: shown as overdue. */
+export function instStatus(i: LoanInstallment): string {
+  return i.status === "scheduled" && i.month.slice(0, 7) < thisMonth() ? "overdue" : i.status;
+}
+
+export function LoanStatusBadge({ status }: { status: string }) {
+  const t = useTranslations("loans");
+  const variant = status === "cancelled" ? "destructive" : status === "approved" ? "secondary" : "outline";
+  return <Badge variant={variant}>{t(`statuses.${status}`)}</Badge>;
+}
+
+export function LoanSchedule({ loan, onSkip }: { loan: Loan; onSkip?: (i: LoanInstallment) => void }) {
+  const t = useTranslations("loans");
+  const hasOverdue = loan.schedule.some((i) => instStatus(i) === "overdue");
+  return (
+    <div className="space-y-2">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("month")}</TableHead>
+            <TableHead className="text-right">{t("amount")}</TableHead>
+            <TableHead>{t("status")}</TableHead>
+            {onSkip && <TableHead className="w-24 text-right" />}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loan.schedule.map((i) => {
+            const s = instStatus(i);
+            return (
+              <TableRow key={i.id}>
+                <TableCell>{monthLabel(i.month)}</TableCell>
+                <TableCell className="text-right">{money(i.amount)}</TableCell>
+                <TableCell>
+                  <Badge variant={s === "overdue" ? "destructive" : s === "deducted" || s === "settled" ? "secondary" : "outline"}>
+                    {t(`instStatus.${s}`)}
+                  </Badge>
+                  {i.skip_reason && <span className="block text-xs text-muted-foreground">{i.skip_reason}</span>}
+                </TableCell>
+                {onSkip && (
+                  <TableCell className="text-right">
+                    {i.status === "scheduled" && (
+                      <Button variant="ghost" size="sm" onClick={() => onSkip(i)}>
+                        {t("actions.skip")}
+                      </Button>
+                    )}
+                  </TableCell>
+                )}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      {hasOverdue && <p className="text-xs text-muted-foreground">{t("overdueHint")}</p>}
+    </div>
+  );
+}
+
+===== src\components\loans.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { LoanSchedule, LoanStatusBadge } from "@/components/loan-parts";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import type { Id } from "@/lib/models";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { Loan, LoanInstallment } from "@/lib/payroll-types";
+import { MONEY_RE } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const PATH = "payroll/loans";
+const KINDS = ["loan", "advance"];
+const STATUSES = ["draft", "approved", "closed", "cancelled"];
+
+const schema = z.object({
+  employee: z.string().min(1),
+  kind: z.string().min(1),
+  principal: z.string().trim().regex(MONEY_RE).refine((v) => Number(v) > 0),
+  installments: z.string().trim().regex(/^\d{1,3}$/).refine((v) => Number(v) >= 1 && Number(v) <= 120),
+  start_month: z.string().min(1),
+  purpose: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+
+const nextMonth = () => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + 1);
+  return d.toLocaleDateString("en-CA").slice(0, 7);
+};
+const emptyValues = (): Values => ({ employee: "", kind: "loan", principal: "", installments: "", start_month: nextMonth(), purpose: "" });
+
+type Pending = { kind: "approve" | "cancel" | "close" | "skip"; loan: Loan; inst?: LoanInstallment };
+
+export function Loans() {
+  const t = useTranslations("loans");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canPrepare = me?.role === "company_admin" || me?.role === "hr";
+  const canApprove = me?.role === "company_admin" || me?.role === "finance";
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<Loan>(PATH);
+
+  const [status, setStatus] = useState("");
+  const [emp, setEmp] = useState("");
+  const list = useQuery({
+    queryKey: [PATH, status, emp],
+    queryFn: () => {
+      const q = [status && `status=${status}`, emp && `employee=${emp}`].filter(Boolean).join("&");
+      return api<Loan[]>(q ? `${PATH}?${q}` : PATH);
+    },
+  });
+
+  const [editing, setEditing] = useState<Loan | "new" | null>(null);
+  const [viewId, setViewId] = useState<Id | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [note, setNote] = useState("");
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: emptyValues() });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const editingItem = editing !== null && editing !== "new" ? editing : null;
+
+  function refresh() {
+    // a loan change sends calculated runs and settlements back to draft
+    qc.invalidateQueries({ queryKey: [PATH] });
+    qc.invalidateQueries({ queryKey: ["payroll/runs"] });
+    qc.invalidateQueries({ queryKey: ["settlements"] });
+  }
+
+  const act = useMutation({
+    mutationFn: ({ id, name, body }: { id: Id; name: string; body: Record<string, unknown> }) =>
+      api<Loan>(`${PATH}/${id}/${name}`, { method: "POST", json: body }),
+    onSuccess: refresh,
+  });
+
+  function openForm(item: Loan | "new") {
+    form.reset(
+      item === "new"
+        ? { ...emptyValues(), employee: emp }
+        : {
+            employee: String(item.employee),
+            kind: item.kind,
+            principal: item.principal,
+            installments: String(item.installments),
+            start_month: item.start_month.slice(0, 7),
+            purpose: item.purpose,
+          },
+    );
+    setViewId(null);
+    setEditing(item);
+  }
+
+  async function onSubmit(v: Values) {
+    try {
+      await save.mutateAsync({
+        id: editingItem ? editingItem.id : undefined,
+        data: {
+          employee: toId(v.employee),
+          kind: v.kind,
+          principal: v.principal,
+          installments: Number(v.installments),
+          start_month: `${v.start_month}-01`,
+          purpose: v.purpose,
+        },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+      refresh();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  function ask(kind: Pending["kind"], loan: Loan, inst?: LoanInstallment) {
+    setNote("");
+    setPending({ kind, loan, inst });
+  }
+
+  const needsNote = pending !== null && (pending.kind === "close" || pending.kind === "skip");
+
+  async function runPending() {
+    if (!pending) return;
+    const { kind, loan, inst } = pending;
+    const body = kind === "close" ? { note } : kind === "skip" ? { installment: inst?.id, reason: note } : {};
+    try {
+      await act.mutateAsync({ id: loan.id, name: kind, body });
+      toast.success(t(`done.${kind}`));
+      setPending(null);
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  const rows = list.data ?? [];
+  const viewing = viewId !== null ? rows.find((l) => l.id === viewId) ?? null : null;
+  const hasDeducted = (l: Loan) => l.schedule.some((i) => i.status === "deducted");
+  const canCancel = (l: Loan) =>
+    (l.status === "draft" && (canPrepare || canApprove)) || (l.status === "approved" && canApprove && !hasDeducted(l));
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <NativeSelect aria-label={t("status")} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">{t("allStatuses")}</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {t(`statuses.${s}`)}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect aria-label={t("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{t("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            {canPrepare && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {t("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("employee")}</TableHead>
+                  <TableHead>{t("kind")}</TableHead>
+                  <TableHead className="text-right">{t("principal")}</TableHead>
+                  <TableHead className="text-right">{t("emi")}</TableHead>
+                  <TableHead className="text-right">{t("installments")}</TableHead>
+                  <TableHead>{t("firstMonth")}</TableHead>
+                  <TableHead className="text-right">{t("outstanding")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead className="w-24 text-right">{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((l) => (
+                  <TableRow key={l.id}>
+                    <TableCell className="font-medium">
+                      {l.employee_code} {l.employee_name}
+                    </TableCell>
+                    <TableCell>{t(`kinds.${l.kind}`)}</TableCell>
+                    <TableCell className="text-right">{money(l.principal)}</TableCell>
+                    <TableCell className="text-right">{money(l.emi)}</TableCell>
+                    <TableCell className="text-right">{l.installments}</TableCell>
+                    <TableCell>{monthLabel(l.start_month)}</TableCell>
+                    <TableCell className="text-right">{money(l.outstanding)}</TableCell>
+                    <TableCell>
+                      <LoanStatusBadge status={l.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" aria-label={t("view")} onClick={() => setViewId(l.id)}>
+                        <Eye className="size-4" />
+                      </Button>
+                      {l.status === "draft" && canPrepare && (
+                        <Button variant="ghost" size="sm" aria-label={t("edit")} onClick={() => openForm(l)}>
+                          <Pencil className="size-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={viewing !== null} onOpenChange={(o) => !o && setViewId(null)}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{t("detailTitle")}</DialogTitle>
+          </DialogHeader>
+          {viewing && (
+            <div className="max-h-[70vh] space-y-4 overflow-y-auto">
+              <div className="grid gap-3 sm:grid-cols-3">
+                {[
+                  [t("employee"), `${viewing.employee_code} ${viewing.employee_name}`],
+                  [t("kind"), t(`kinds.${viewing.kind}`)],
+                  [t("principal"), money(viewing.principal)],
+                  [t("emi"), money(viewing.emi)],
+                  [t("recovered"), money(viewing.recovered)],
+                  [t("outstanding"), money(viewing.outstanding)],
+                  [t("firstMonth"), monthLabel(viewing.start_month)],
+                  [t("installments"), String(viewing.installments)],
+                ].map(([name, value]) => (
+                  <div key={name}>
+                    <p className="text-xs text-muted-foreground">{name}</p>
+                    <p className="text-sm font-medium">{value}</p>
+                  </div>
+                ))}
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("status")}</p>
+                  <LoanStatusBadge status={viewing.status} />
+                </div>
+              </div>
+              {viewing.purpose && (
+                <p className="text-sm">
+                  <span className="text-xs text-muted-foreground">{t("purpose")}: </span>
+                  {viewing.purpose}
+                </p>
+              )}
+              {viewing.close_note && (
+                <p className="text-sm">
+                  <span className="text-xs text-muted-foreground">{t("closeNote")}: </span>
+                  {viewing.close_note}
+                </p>
+              )}
+              <h3 className="text-sm font-semibold">{t("schedule")}</h3>
+              <LoanSchedule
+                loan={viewing}
+                onSkip={viewing.status === "approved" && canPrepare ? (inst) => ask("skip", viewing, inst) : undefined}
+              />
+            </div>
+          )}
+          {viewing && (
+            <DialogFooter className="flex-wrap">
+              {viewing.status === "draft" && canPrepare && (
+                <Button variant="outline" onClick={() => openForm(viewing)}>
+                  {t("edit")}
+                </Button>
+              )}
+              {viewing.status === "draft" && canApprove && <Button onClick={() => ask("approve", viewing)}>{t("actions.approve")}</Button>}
+              {viewing.status === "approved" && canApprove && (
+                <Button variant="outline" onClick={() => ask("close", viewing)}>
+                  {t("actions.close")}
+                </Button>
+              )}
+              {canCancel(viewing) && (
+                <Button variant="destructive" onClick={() => ask("cancel", viewing)}>
+                  {t("actions.cancel")}
+                </Button>
+              )}
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField id="ln-employee" label={t("employee")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="ln-employee" {...form.register("employee")}>
+                <option value="">{c("choose")}</option>
+                {employees
+                  .filter((e) => !isExited(e) || (editingItem !== null && String(editingItem.employee) === String(e.id)))
+                  .map((e) => (
+                    <option key={e.id} value={String(e.id)}>
+                      {employeeLabel(e)}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ln-kind" label={t("kind")} error={fieldError(errors.kind, req)}>
+              <NativeSelect id="ln-kind" {...form.register("kind")}>
+                {KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {t(`kinds.${k}`)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ln-principal" label={t("principal")} error={fieldError(errors.principal, req, t("invalidAmount"))}>
+              <Input id="ln-principal" inputMode="decimal" {...form.register("principal")} />
+            </FormField>
+            <FormField
+              id="ln-installments"
+              label={t("installments")}
+              hint={t("installmentsHint")}
+              error={fieldError(errors.installments, req, t("invalidInstallments"))}
+            >
+              <Input id="ln-installments" inputMode="numeric" {...form.register("installments")} />
+            </FormField>
+            <FormField id="ln-start" label={t("firstMonth")} hint={t("firstMonthHint")} error={fieldError(errors.start_month, req)}>
+              <Input id="ln-start" type="month" {...form.register("start_month")} />
+            </FormField>
+            <FormField id="ln-purpose" label={t("purpose")} error={fieldError(errors.purpose, req)}>
+              <Input id="ln-purpose" {...form.register("purpose")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
+        <DialogContent>
+          {pending && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t(`confirm.${pending.kind}.title`)}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm">
+                {t(`confirm.${pending.kind}.text`, {
+                  name: pending.loan.employee_name,
+                  amount: money(pending.inst ? pending.inst.amount : pending.loan.principal),
+                  month: pending.inst ? monthLabel(pending.inst.month) : "",
+                })}
+              </p>
+              {needsNote && (
+                <FormField id="ln-note" label={t(`confirm.${pending.kind}.label`)}>
+                  <Input id="ln-note" value={note} maxLength={255} onChange={(e) => setNote(e.target.value)} />
+                </FormField>
+              )}
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setPending(null)}>
+                  {t("back")}
+                </Button>
+                <Button
+                  variant={pending.kind === "cancel" ? "destructive" : "default"}
+                  onClick={runPending}
+                  disabled={act.isPending || (needsNote && note.trim() === "")}
+                >
+                  {t(`actions.${pending.kind}`)}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\statutory-bonus.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { api } from "@/lib/api";
+import { useRemove, useSave } from "@/lib/crud";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import type { Id } from "@/lib/models";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { BonusLine, BonusRun } from "@/lib/payroll-types";
+import { MONEY_RE } from "@/lib/tax";
+import { useMe } from "@/lib/use-me";
+
+const PATH = "payroll/bonus";
+
+const positive = (v: string) => Number(v) > 0;
+const schema = z.object({
+  fy_start: z.string().trim().regex(/^\d{4}$/),
+  pay_month: z.string().min(1),
+  rate: z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/).refine((v) => Number(v) >= 8.33 && Number(v) <= 20),
+  wage_ceiling: z.string().trim().regex(MONEY_RE).refine(positive),
+  eligibility_limit: z.string().trim().regex(MONEY_RE).refine(positive),
+  min_days: z.string().trim().regex(/^\d{1,3}$/).refine((v) => Number(v) >= 1 && Number(v) <= 366),
+});
+type Values = z.infer<typeof schema>;
+
+const fyNow = () => {
+  const d = new Date();
+  return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+};
+const emptyValues = (): Values => {
+  const fy = fyNow();
+  return { fy_start: String(fy), pay_month: `${fy + 1}-03`, rate: "8.33", wage_ceiling: "7000", eligibility_limit: "21000", min_days: "30" };
+};
+
+const lineSchema = z.object({ amount: z.string().trim().regex(MONEY_RE), included: z.boolean() });
+type LineValues = z.infer<typeof lineSchema>;
+
+type Confirm = "calculate" | "post" | "delete";
+
+function StatusBadge({ status }: { status: string }) {
+  const t = useTranslations("bonus");
+  return <Badge variant={status === "posted" ? "secondary" : "outline"}>{t(`statuses.${status}`)}</Badge>;
+}
+
+export function StatutoryBonus() {
+  const t = useTranslations("bonus");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const canPrepare = me?.role === "company_admin" || me?.role === "hr";
+  const canApprove = me?.role === "company_admin" || me?.role === "finance";
+  const save = useSave<BonusRun>(PATH);
+  const remove = useRemove(PATH);
+
+  const list = useQuery({ queryKey: [PATH, "list"], queryFn: () => api<BonusRun[]>(PATH) });
+  const [viewId, setViewId] = useState<Id | null>(null);
+  const detail = useQuery({
+    queryKey: [PATH, "detail", viewId],
+    enabled: viewId !== null,
+    queryFn: () => api<BonusRun>(`${PATH}/${viewId}`),
+  });
+  const run = viewId !== null ? detail.data ?? null : null;
+
+  const [creating, setCreating] = useState(false);
+  const [editLine, setEditLine] = useState<BonusLine | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: emptyValues() });
+  const errors = form.formState.errors;
+  const lineForm = useForm<LineValues>({ resolver: zodResolver(lineSchema), defaultValues: { amount: "", included: true } });
+  const req = c("required");
+
+  function refresh() {
+    qc.invalidateQueries({ queryKey: [PATH] });
+    qc.invalidateQueries({ queryKey: ["payroll/adjustments"] });   // posting makes Bonus adjustments
+    qc.invalidateQueries({ queryKey: ["payroll/runs"] });          // and sends that month's calculated run back to draft
+  }
+
+  const act = useMutation({
+    mutationFn: ({ id, path, method, body }: { id: Id; path: string; method: "POST" | "PATCH"; body?: Record<string, unknown> }) =>
+      api<BonusRun>(`${PATH}/${id}/${path}`, { method, json: body ?? {} }),
+    onSuccess: refresh,
+  });
+
+  function openCreate() {
+    form.reset(emptyValues());
+    setCreating(true);
+  }
+
+  async function onCreate(v: Values) {
+    try {
+      await save.mutateAsync({
+        data: {
+          fy_start: Number(v.fy_start),
+          pay_month: `${v.pay_month}-01`,
+          rate: v.rate,
+          wage_ceiling: v.wage_ceiling,
+          eligibility_limit: v.eligibility_limit,
+          min_days: Number(v.min_days),
+        },
+      });
+      toast.success(c("saved"));
+      setCreating(false);
+      refresh();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  async function runConfirm() {
+    if (!run || !confirm) return;
+    try {
+      if (confirm === "delete") {
+        await remove.mutateAsync(run.id);
+        setViewId(null);
+        refresh();
+      } else {
+        await act.mutateAsync({ id: run.id, path: confirm === "post" ? "post" : "calculate", method: "POST" });
+      }
+      toast.success(t(`done.${confirm}`));
+      setConfirm(null);
+    } catch (e) {
+      toast.error(describeError(e));
+      setConfirm(null);
+    }
+  }
+
+  async function toggleIncluded(line: BonusLine, included: boolean) {
+    if (!run) return;
+    try {
+      await act.mutateAsync({ id: run.id, path: `lines/${line.id}`, method: "PATCH", body: { included } });
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  function openLine(line: BonusLine) {
+    lineForm.reset({ amount: line.amount, included: line.included });
+    setEditLine(line);
+  }
+
+  async function onSaveLine(v: LineValues) {
+    if (!run || !editLine) return;
+    try {
+      await act.mutateAsync({ id: run.id, path: `lines/${editLine.id}`, method: "PATCH", body: { amount: v.amount, included: v.included } });
+      toast.success(t("done.line"));
+      setEditLine(null);
+    } catch (e) {
+      handleSaveError(lineForm, e);
+    }
+  }
+
+  const rows = list.data ?? [];
+  const lines = run?.lines ?? [];
+  const editable = !!run && run.status === "calculated" && canPrepare;
+  const maxFor = (l: BonusLine) => ((Number(l.wage_base) * 20) / 100).toFixed(2);
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          {canPrepare && (
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="size-4" />
+              {t("add")}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("financialYear")}</TableHead>
+                  <TableHead>{t("payMonth")}</TableHead>
+                  <TableHead className="text-right">{t("rate")}</TableHead>
+                  <TableHead className="text-right">{t("payable")}</TableHead>
+                  <TableHead className="text-right">{t("total")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead className="w-16 text-right">{c("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">{r.fy_label}</TableCell>
+                    <TableCell>{monthLabel(r.pay_month)}</TableCell>
+                    <TableCell className="text-right">{r.rate}%</TableCell>
+                    <TableCell className="text-right">
+                      {r.payable_count} / {r.line_count}
+                    </TableCell>
+                    <TableCell className="text-right">{money(r.total_amount)}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={r.status} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="sm" aria-label={t("view")} onClick={() => setViewId(r.id)}>
+                        <Eye className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={viewId !== null} onOpenChange={(o) => !o && setViewId(null)}>
+        <DialogContent className="sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>
+              {t("detailTitle")}
+              {run ? ` - ${run.fy_label}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          {detail.isPending ? (
+            <Skeleton className="h-40 w-full" />
+          ) : detail.isError ? (
+            <p className="text-sm text-destructive">{describeError(detail.error)}</p>
+          ) : run ? (
+            <div className="max-h-[65vh] space-y-3 overflow-y-auto">
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge status={run.status} />
+                <span className="text-sm">
+                  {t("payMonth")}: <span className="font-medium">{monthLabel(run.pay_month)}</span>
+                </span>
+                <span className="text-sm">
+                  {t("payable")}: <span className="font-medium">{run.payable_count}</span> | {t("total")}:{" "}
+                  <span className="font-medium">{money(run.total_amount)}</span>
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("rules", { rate: run.rate, ceiling: money(run.wage_ceiling), limit: money(run.eligibility_limit), days: run.min_days })}
+              </p>
+              {run.status === "posted" && <p className="text-sm">{t("postedHint")}</p>}
+              {run.status === "draft" || lines.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{run.status === "draft" ? t("notCalculated") : t("noLines")}</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t("employee")}</TableHead>
+                      <TableHead className="text-right">{t("monthsCounted")}</TableHead>
+                      <TableHead className="text-right">{t("paidDays")}</TableHead>
+                      <TableHead className="text-right">{t("wageBase")}</TableHead>
+                      <TableHead className="text-right">{t("calculated")}</TableHead>
+                      <TableHead className="text-right">{t("amount")}</TableHead>
+                      <TableHead>{t("included")}</TableHead>
+                      <TableHead>{t("reason")}</TableHead>
+                      {editable && <TableHead className="w-12" />}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {lines.map((l) => (
+                      <TableRow key={l.id} className={l.included ? "" : "text-muted-foreground"}>
+                        <TableCell className="font-medium">
+                          {l.employee_code} {l.employee_name}
+                        </TableCell>
+                        <TableCell className="text-right">{l.months_counted}</TableCell>
+                        <TableCell className="text-right">{l.paid_days}</TableCell>
+                        <TableCell className="text-right">{money(l.wage_base)}</TableCell>
+                        <TableCell className="text-right">{money(l.calculated_amount)}</TableCell>
+                        <TableCell className="text-right">{money(l.amount)}</TableCell>
+                        <TableCell>
+                          <input
+                            type="checkbox"
+                            className="size-4"
+                            aria-label={t("included")}
+                            checked={l.included}
+                            disabled={!editable || act.isPending}
+                            onChange={(e) => toggleIncluded(l, e.target.checked)}
+                          />
+                        </TableCell>
+                        <TableCell className="max-w-56 text-xs">{l.reason || "-"}</TableCell>
+                        {editable && (
+                          <TableCell className="text-right">
+                            <Button variant="ghost" size="sm" aria-label={t("editLine")} onClick={() => openLine(l)}>
+                              <Pencil className="size-4" />
+                            </Button>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          ) : null}
+          {run && (
+            <DialogFooter className="flex-wrap">
+              {run.status !== "posted" && canPrepare && (
+                <Button variant="outline" onClick={() => setConfirm("calculate")}>
+                  {run.status === "draft" ? t("actions.calculate") : t("actions.recalculate")}
+                </Button>
+              )}
+              {run.status === "calculated" && canApprove && run.payable_count > 0 && (
+                <Button onClick={() => setConfirm("post")}>{t("actions.post")}</Button>
+              )}
+              {run.status !== "posted" && canPrepare && (
+                <Button variant="destructive" onClick={() => setConfirm("delete")}>
+                  <Trash2 className="size-4" />
+                  {t("actions.delete")}
+                </Button>
+              )}
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={creating} onOpenChange={(o) => !o && setCreating(false)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("addTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onCreate)} className="space-y-4" noValidate>
+            <FormField id="bn-fy" label={t("fy")} hint={t("fyHint")} error={fieldError(errors.fy_start, req, t("invalidYear"))}>
+              <Input id="bn-fy" inputMode="numeric" {...form.register("fy_start")} />
+            </FormField>
+            <FormField id="bn-month" label={t("payMonth")} hint={t("payMonthHint")} error={fieldError(errors.pay_month, req)}>
+              <Input id="bn-month" type="month" {...form.register("pay_month")} />
+            </FormField>
+            <FormField id="bn-rate" label={t("rate")} hint={t("rateHint")} error={fieldError(errors.rate, req, t("invalidRate"))}>
+              <Input id="bn-rate" inputMode="decimal" {...form.register("rate")} />
+            </FormField>
+            <FormField id="bn-ceiling" label={t("ceiling")} hint={t("ceilingHint")} error={fieldError(errors.wage_ceiling, req, t("invalidAmount"))}>
+              <Input id="bn-ceiling" inputMode="decimal" {...form.register("wage_ceiling")} />
+            </FormField>
+            <FormField id="bn-limit" label={t("limit")} hint={t("limitHint")} error={fieldError(errors.eligibility_limit, req, t("invalidAmount"))}>
+              <Input id="bn-limit" inputMode="decimal" {...form.register("eligibility_limit")} />
+            </FormField>
+            <FormField id="bn-days" label={t("minDays")} hint={t("minDaysHint")} error={fieldError(errors.min_days, req, t("invalidDays"))}>
+              <Input id="bn-days" inputMode="numeric" {...form.register("min_days")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreating(false)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editLine !== null} onOpenChange={(o) => !o && setEditLine(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("editLine")}</DialogTitle>
+          </DialogHeader>
+          {editLine && (
+            <form onSubmit={lineForm.handleSubmit(onSaveLine)} className="space-y-4" noValidate>
+              <p className="text-sm font-medium">
+                {editLine.employee_code} {editLine.employee_name}
+              </p>
+              <FormField
+                id="bl-amount"
+                label={t("amount")}
+                hint={t("editLineHint", { max: money(maxFor(editLine)) })}
+                error={fieldError(lineForm.formState.errors.amount, req, t("invalidAmount"))}
+              >
+                <Input id="bl-amount" inputMode="decimal" {...lineForm.register("amount")} />
+              </FormField>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4" {...lineForm.register("included")} />
+                {t("included")}
+              </label>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEditLine(null)}>
+                  {c("cancel")}
+                </Button>
+                <Button type="submit" disabled={lineForm.formState.isSubmitting}>
+                  {c("save")}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
+        <DialogContent>
+          {run && confirm && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t(`confirm.${confirm}.title`)}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm">
+                {confirm === "calculate" && run.status === "calculated"
+                  ? t("confirm.calculate.textAgain")
+                  : t(`confirm.${confirm}.text`, {
+                      year: run.fy_label,
+                      count: run.payable_count,
+                      amount: money(run.total_amount),
+                      month: monthLabel(run.pay_month),
+                    })}
+              </p>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setConfirm(null)}>
+                  {t("back")}
+                </Button>
+                <Button
+                  variant={confirm === "delete" ? "destructive" : "default"}
+                  onClick={runConfirm}
+                  disabled={act.isPending || remove.isPending}
+                >
+                  {confirm === "calculate" ? t("actions.calculate") : confirm === "post" ? t("actions.post") : t("actions.delete")}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\lib\models.ts =====
+export type Id = number | string;
+
+export type NamedItem = { id: Id; name: string };
+
+export type Company = {
+  id: Id;
+  name: string;
+  legal_name: string;
+  pan: string;
+  tan: string;
+  pf_code: string;
+  esi_code: string;
+  state: string;
+  address: string;
+  is_active: boolean;
+};
+
+export type Branch = {
+  id: Id;
+  name: string;
+  state: string;
+  pt_registration_number: string;
+  address: string;
+  is_active: boolean;
+};
+
+export type Employee = {
+  id: Id;
+  user: Id | null;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  gender: string;
+  date_of_birth: string;
+  date_of_joining: string;
+  date_of_exit: string | null;
+  status: string;
+  branch: Id;
+  department: Id | null;
+  designation: Id | null;
+  email: string;
+  phone: string;
+  tax_regime: string;
+  pan: string;
+  aadhaar_last4: string;
+  uan: string;
+  pf_number: string;
+  esi_number: string;
+  pf_applicable: boolean;
+  esi_applicable: boolean;
+  pt_applicable: boolean;
+  pf_on_full_wages: boolean;
+  bank_name: string;
+  account_number: string;
+  ifsc: string;
+  work_state: string;
+};
+
+===== src\lib\nav.ts =====
+import {
+  Banknote,
+  Building2,
+  CalendarCheck,
+  FileBarChart,
+  FileText,
+  KeyRound,
+  LayoutDashboard,
+  Receipt,
+  ScrollText,
+  UserCog,
+  UserMinus,
+  Users,
+  Wallet,
+  Coins,
+  Gift,
+  type LucideIcon,
+} from "lucide-react";
+import type { Role } from "@/lib/types";
+
+export type NavItem = {
+  key: string; // label is messages: nav.<key>
+  href: string;
+  icon: LucideIcon;
+  roles: Role[];
+};
+
+const ALL: Role[] = ["company_admin", "hr", "finance", "employee"];
+const STAFF: Role[] = ["company_admin", "hr"];
+const MONEY: Role[] = ["company_admin", "hr", "finance"];
+
+export const NAV_ITEMS: NavItem[] = [
+  { key: "dashboard", href: "/", icon: LayoutDashboard, roles: ALL },
+  { key: "organisation", href: "/organisation", icon: Building2, roles: STAFF },
+  { key: "employees", href: "/employees", icon: Users, roles: STAFF },
+  { key: "salary", href: "/salary", icon: Wallet, roles: STAFF },
+  { key: "attendance", href: "/attendance", icon: CalendarCheck, roles: STAFF },
+  { key: "payroll", href: "/payroll", icon: Banknote, roles: MONEY },
+  { key: "payslips", href: "/payslips", icon: FileText, roles: MONEY },
+  { key: "tax", href: "/tax", icon: Receipt, roles: MONEY },
+  { key: "settlements", href: "/settlements", icon: UserMinus, roles: MONEY },
+  { key: "loans", href: "/loans", icon: Coins, roles: MONEY },
+  { key: "bonus", href: "/bonus", icon: Gift, roles: MONEY },
+  { key: "reports", href: "/reports", icon: FileBarChart, roles: MONEY },
+  { key: "audit", href: "/audit", icon: ScrollText, roles: ["company_admin"] },
+  { key: "users", href: "/users", icon: UserCog, roles: ["company_admin"] },
+  { key: "myLeave", href: "/attendance", icon: CalendarCheck, roles: ["employee"] },
+  { key: "myPayslips", href: "/my/payslips", icon: FileText, roles: ["employee"] },
+  { key: "myTax", href: "/my/tax", icon: Receipt, roles: ["employee"] },
+  { key: "mySettlement", href: "/my/settlement", icon: UserMinus, roles: ["employee"] },
+  { key: "myLoans", href: "/my/loans", icon: Coins, roles: ["employee"] },
+  { key: "account", href: "/account", icon: KeyRound, roles: ALL },
+];
+
+export function menuFor(role: Role): NavItem[] {
+  return NAV_ITEMS.filter((item) => item.roles.includes(role));
+}
+
+export function isActive(pathname: string, href: string): boolean {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
+===== src\lib\payroll-types.ts =====
+import type { Id } from "@/lib/models";
+
+export type RunTotals = {
+  payslips: number;
+  gross: string | null;
+  deductions: string | null;
+  net: string | null;
+  employer_contributions: string | null;
+};
+
+export type PayrollRun = {
+  id: Id;
+  month: string; // first day of the month
+  status: string; // draft, calculated, approved, locked
+  issues: unknown[]; // blocking problems; shape is shown as text
+  calculated_at: string | null;
+  approved_at: string | null;
+  locked_at: string | null;
+  totals: RunTotals;
+};
+
+export type PayslipLine = {
+  kind: string; // earning, deduction, employer
+  code: string;
+  name: string;
+  amount: string;
+  note: string;
+};
+
+export type Payslip = {
+  id: Id;
+  run: Id;
+  month: string;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  month_days: number;
+  paid_days: string;
+  lop_days: string;
+  gross_earnings: string;
+  total_deductions: string;
+  net_pay: string;
+  employer_contributions: string;
+  warnings: unknown[];
+  lines: PayslipLine[];
+};
+export type PayrollAdjustment = {
+  id: Id;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  month: string; // first day of the month
+  kind: string; // bonus, arrears, overtime, reimbursement, other_earning, advance_recovery, other_deduction
+  amount: string;
+  is_taxable: boolean;
+  note: string;
+};
+
+export type LoanInstallment = {
+  id: Id;
+  month: string; // first day of the month
+  amount: string;
+  status: string; // scheduled, deducted, skipped, settled
+  skip_reason: string;
+};
+
+export type Loan = {
+  id: Id;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  kind: string; // loan, advance
+  principal: string;
+  installments: number;
+  start_month: string; // first day of the month of the first EMI
+  purpose: string;
+  status: string; // draft, approved, closed, cancelled
+  approved_at: string | null;
+  closed_at: string | null;
+  close_note: string;
+  emi: string;
+  outstanding: string;
+  recovered: string;
+  schedule: LoanInstallment[];
+};
+
+export type BonusLine = {
+  id: Id;
+  employee: Id;
+  employee_code: string;
+  employee_name: string;
+  months_counted: number;
+  paid_days: string;
+  wage_base: string;
+  calculated_amount: string;
+  amount: string;
+  included: boolean;
+  reason: string;
+};
+
+export type BonusRun = {
+  id: Id;
+  fy_start: number; // 2026 means April 2026 to March 2027
+  fy_label: string;
+  pay_month: string; // first day of the month
+  rate: string;
+  wage_ceiling: string;
+  eligibility_limit: string;
+  min_days: number;
+  status: string; // draft, calculated, posted
+  calculated_at: string | null;
+  posted_at: string | null;
+  line_count: number;
+  payable_count: number;
+  total_amount: string;
+  lines?: BonusLine[]; // only in the detail
+};
+
+
+===== src\components\payroll-adjustments.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useChoices } from "@/lib/choices";
+import { useList, useRemove, useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import type { PayrollAdjustment, PayrollRun } from "@/lib/payroll-types";
+import { canManage } from "@/lib/roles";
+import { MONEY_RE } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const PATH = "payroll/adjustments";
+const KNOWN = ["bonus", "arrears", "overtime", "reimbursement", "other_earning", "advance_recovery", "other_deduction"];
+const DEDUCTIONS = ["advance_recovery", "other_deduction"];
+const CLOSED = ["approved", "locked"];
+
+const schema = z.object({
+  employee: z.string().min(1),
+  month: z.string().min(1),
+  kind: z.string().min(1),
+  amount: z.string().trim().regex(MONEY_RE),
+  is_taxable: z.boolean(),
+  note: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+
+const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+const emptyValues = (): Values => ({ employee: "", month: thisMonth(), kind: "", amount: "", is_taxable: true, note: "" });
+const toPaise = (s: string) => Math.round(Number(s) * 100);
+const fromPaise = (p: number) => (p / 100).toFixed(2);
+
+export function PayrollAdjustments() {
+  const t = useTranslations("payrollAdjustments");
+  const c = useTranslations("common");
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<PayrollAdjustment>(PATH);
+  const remove = useRemove(PATH);
+  const choices = useChoices(PATH, writable);
+  const kinds = choices.data?.kind ?? [];
+  const kindLabel = (v: string) => (KNOWN.includes(v) ? t(`kinds.${v}`) : kinds.find((k) => k.value === v)?.label ?? v);
+
+  const runs = useList<PayrollRun>("payroll/runs");
+  const closedMonths = new Set((runs.data ?? []).filter((r) => CLOSED.includes(r.status)).map((r) => r.month.slice(0, 7)));
+
+  const [month, setMonth] = useState(thisMonth());
+  const [emp, setEmp] = useState("");
+  const list = useQuery({
+    queryKey: [PATH, month, emp],
+    queryFn: () => {
+      const q = [month && `month=${month}-01`, emp && `employee=${emp}`].filter(Boolean).join("&");
+      return api<PayrollAdjustment[]>(q ? `${PATH}?${q}` : PATH);
+    },
+  });
+
+  const [editing, setEditing] = useState<PayrollAdjustment | "new" | null>(null);
+  const [deleting, setDeleting] = useState<PayrollAdjustment | null>(null);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: emptyValues() });
+  const errors = form.formState.errors;
+  const req = c("required");
+  const kind = form.watch("kind");
+  const isDeduction = DEDUCTIONS.includes(kind);
+  const editingItem = editing !== null && editing !== "new" ? editing : null;
+
+  function openForm(item: PayrollAdjustment | "new") {
+    form.reset(
+      item === "new"
+        ? { ...emptyValues(), month: month || thisMonth(), employee: emp }
+        : {
+            employee: String(item.employee),
+            month: item.month.slice(0, 7),
+            kind: item.kind,
+            amount: item.amount,
+            is_taxable: item.is_taxable,
+            note: item.note,
+          },
+    );
+    setEditing(item);
+  }
+
+  function refreshRuns() {
+    // a calculated run goes back to draft when an adjustment changes
+    qc.invalidateQueries({ queryKey: ["payroll/runs"] });
+  }
+
+  async function onSubmit(v: Values) {
+    if (closedMonths.has(v.month)) {
+      form.setError("month", { message: t("closedMonth", { month: monthLabel(`${v.month}-01`) }) });
+      return;
+    }
+    try {
+      await save.mutateAsync({
+        id: editingItem ? editingItem.id : undefined,
+        data: {
+          employee: toId(v.employee),
+          month: `${v.month}-01`,
+          kind: v.kind,
+          amount: v.amount,
+          is_taxable: DEDUCTIONS.includes(v.kind) ? false : v.is_taxable,
+          note: v.note,
+        },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+      refreshRuns();
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    try {
+      await remove.mutateAsync(deleting.id);
+      toast.success(c("deleted"));
+      refreshRuns();
+    } catch (e) {
+      toast.error(describeError(e));
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  const rows = list.data ?? [];
+  const earnings = rows.filter((a) => !DEDUCTIONS.includes(a.kind)).reduce((n, a) => n + toPaise(a.amount), 0);
+  const deductions = rows.filter((a) => DEDUCTIONS.includes(a.kind)).reduce((n, a) => n + toPaise(a.amount), 0);
+  const filterClosed = month !== "" && closedMonths.has(month);
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="month" aria-label={t("month")} className="w-40" value={month} onChange={(e) => setMonth(e.target.value)} />
+            <NativeSelect aria-label={t("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{t("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            {writable && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {c("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {filterClosed && <p className="text-sm text-destructive">{t("closedMonth", { month: monthLabel(`${month}-01`) })}</p>}
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("month")}</TableHead>
+                    <TableHead>{t("employee")}</TableHead>
+                    <TableHead>{t("kind")}</TableHead>
+                    <TableHead className="text-right">{t("amount")}</TableHead>
+                    <TableHead>{t("taxTreatment")}</TableHead>
+                    <TableHead>{t("note")}</TableHead>
+                    {writable && <TableHead className="w-28 text-right">{c("actions")}</TableHead>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((a) => {
+                    const closed = closedMonths.has(a.month.slice(0, 7));
+                    return (
+                      <TableRow key={a.id}>
+                        <TableCell>{monthLabel(a.month)}</TableCell>
+                        <TableCell className="font-medium">
+                          {a.employee_code} {a.employee_name}
+                        </TableCell>
+                        <TableCell>{kindLabel(a.kind)}</TableCell>
+                        <TableCell className="text-right">{money(a.amount)}</TableCell>
+                        <TableCell>{DEDUCTIONS.includes(a.kind) ? "-" : a.is_taxable ? t("taxable") : t("nonTaxable")}</TableCell>
+                        <TableCell className="max-w-48 truncate">{a.note || "-"}</TableCell>
+                        {writable && (
+                          <TableCell className="text-right">
+                            <Button variant="ghost" size="sm" aria-label={c("edit")} disabled={closed} onClick={() => openForm(a)}>
+                              <Pencil className="size-4" />
+                            </Button>
+                            <Button variant="ghost" size="sm" aria-label={c("delete")} disabled={closed} onClick={() => setDeleting(a)}>
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+              <p className="text-sm text-muted-foreground">
+                {t("earnings")}: {money(fromPaise(earnings))} | {t("deductions")}: {money(fromPaise(deductions))}
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            {editingItem ? (
+              <div className="space-y-1 text-sm">
+                <p className="font-medium">
+                  {editingItem.employee_code} {editingItem.employee_name} | {monthLabel(editingItem.month)}
+                </p>
+                <p className="text-xs text-muted-foreground">{t("fixedHint")}</p>
+              </div>
+            ) : (
+              <>
+                <FormField id="pa-employee" label={t("employee")} error={fieldError(errors.employee, req)}>
+                  <NativeSelect id="pa-employee" {...form.register("employee")}>
+                    <option value="">{c("choose")}</option>
+                    {employees
+                      .filter((e) => !isExited(e))
+                      .map((e) => (
+                        <option key={e.id} value={String(e.id)}>
+                          {employeeLabel(e)}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField id="pa-month" label={t("month")} hint={t("monthHint")} error={fieldError(errors.month, req)}>
+                  <Input id="pa-month" type="month" {...form.register("month")} />
+                </FormField>
+              </>
+            )}
+            <FormField id="pa-kind" label={t("kind")} error={fieldError(errors.kind, req)}>
+              <NativeSelect
+                id="pa-kind"
+                disabled={choices.isPending}
+                {...form.register("kind", { onChange: (e) => form.setValue("is_taxable", e.target.value !== "reimbursement") })}
+              >
+                <option value="">{choices.isPending ? c("loading") : c("choose")}</option>
+                {kinds.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {kindLabel(k.value)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="pa-amount" label={t("amount")} error={fieldError(errors.amount, req, t("invalidAmount"))}>
+              <Input id="pa-amount" inputMode="decimal" {...form.register("amount")} />
+            </FormField>
+            {kind !== "" && !isDeduction && (
+              <FormField id="pa-taxable" label={t("taxTreatment")} hint={t("taxableHelp")}>
+                <label className="flex items-center gap-2 text-sm">
+                  <input id="pa-taxable" type="checkbox" className="size-4" {...form.register("is_taxable")} />
+                  {t("taxableCheck")}
+                </label>
+              </FormField>
+            )}
+            <FormField id="pa-note" label={t("note")} error={fieldError(errors.note, req)}>
+              <Input id="pa-note" {...form.register("note")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("deleteTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm">
+            {c("confirmDelete", {
+              name: deleting ? `${kindLabel(deleting.kind)} ${money(deleting.amount)} - ${deleting.employee_name}` : "",
+            })}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleting(null)}>
+              {c("cancel")}
+            </Button>
+            <Button variant="destructive" onClick={confirmDelete} disabled={remove.isPending}>
+              {c("delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\components\payroll-runs.tsx =====
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { RunStatusBadge } from "@/components/run-status-badge";
+import { api } from "@/lib/api";
+import { useList } from "@/lib/crud";
+import { describeError } from "@/lib/errors";
+import { money } from "@/lib/money";
+import { dateTime, monthLabel } from "@/lib/month";
+import { canPrepare } from "@/lib/payroll-roles";
+import type { PayrollRun } from "@/lib/payroll-types";
+import { useMe } from "@/lib/use-me";
+
+export function PayrollRuns() {
+  const t = useTranslations("payroll");
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { data: me } = useMe();
+  const prepare = me ? canPrepare(me.role) : false;
+
+  const list = useList<PayrollRun>("payroll/runs");
+  const [month, setMonth] = useState(() => new Date().toLocaleDateString("en-CA").slice(0, 7));
+
+  const create = useMutation({
+    mutationFn: (m: string) => api<PayrollRun>("payroll/runs", { method: "POST", json: { month: `${m}-01` } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll/runs"] }),
+  });
+
+  async function onCreate() {
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      toast.error(t("pickMonth"));
+      return;
+    }
+    try {
+      const run = await create.mutateAsync(month);
+      toast.success(t("created"));
+      router.push(`/payroll/${run.id}`);
+    } catch (e) {
+      toast.error(describeError(e));
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle>{t("runs")}</CardTitle>
+        {prepare && (
+          <div className="flex items-center gap-2">
+            <Input
+              type="month"
+              aria-label={t("month")}
+              className="w-40"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+            />
+            <Button size="sm" onClick={onCreate} disabled={create.isPending}>
+              <Plus className="size-4" />
+              {t("createRun")}
+            </Button>
+          </div>
+        )}
+      </CardHeader>
+      <CardContent>
+        {list.isPending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : list.isError ? (
+          <p className="text-sm text-destructive">{describeError(list.error)}</p>
+        ) : list.data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("noRuns")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("month")}</TableHead>
+                <TableHead>{t("statusLabel")}</TableHead>
+                <TableHead className="text-right">{t("payslips")}</TableHead>
+                <TableHead className="text-right">{t("net")}</TableHead>
+                <TableHead>{t("calculatedAt")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.data.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell>
+                    <Link href={`/payroll/${r.id}`} className="font-medium hover:underline">
+                      {monthLabel(r.month)}
+                    </Link>
+                  </TableCell>
+                  <TableCell>
+                    <RunStatusBadge status={r.status} />
+                  </TableCell>
+                  <TableCell className="text-right">{r.totals?.payslips ?? 0}</TableCell>
+                  <TableCell className="text-right">{money(r.totals?.net)}</TableCell>
+                  <TableCell>{dateTime(r.calculated_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+===== src\components\reports-page.tsx =====
+"use client";
+
+import { useState } from "react";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { NativeSelect } from "@/components/native-select";
+import { api, download } from "@/lib/api";
+import { describeError } from "@/lib/errors";
+import { monthLabel } from "@/lib/month";
+import type { PayrollRun } from "@/lib/payroll-types";
+import { currentTaxYear } from "@/lib/tax";
+
+const RUN_REPORTS: { key: string; ext: string }[] = [
+  { key: "pf-ecr", ext: "txt" },
+  { key: "esi-return", ext: "xlsx" },
+  { key: "pt-challan", ext: "xlsx" },
+  { key: "variance", ext: "xlsx" },
+];
+
+export function ReportsPage() {
+  const t = useTranslations("reports");
+  const runs = useQuery({ queryKey: ["payroll/runs"], queryFn: () => api<PayrollRun[]>("payroll/runs") });
+  const [run, setRun] = useState("");
+  const [year, setYear] = useState(String(currentTaxYear()));
+  const [quarter, setQuarter] = useState("1");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function getFile(key: string, path: string, fallback: string) {
+    setBusy(key);
+    try {
+      await download(path, fallback);
+    } catch (e) {
+      toast.error(describeError(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (runs.isPending) return <Skeleton className="h-48 w-full" />;
+  if (runs.isError) return <p className="text-sm text-destructive">{describeError(runs.error)}</p>;
+
+  const ready = runs.data.filter((r) => r.status === "approved" || r.status === "locked");
+  const selected = ready.find((r) => String(r.id) === run);
+  const stamp = selected?.month.slice(0, 7) ?? "";
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("monthly")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("monthlyHint")}</p>
+          <NativeSelect aria-label={t("run")} value={run} onChange={(e) => setRun(e.target.value)}>
+            <option value="">{ready.length === 0 ? t("noRuns") : t("pickRun")}</option>
+            {ready.map((r) => (
+              <option key={r.id} value={String(r.id)}>
+                {monthLabel(r.month)}
+              </option>
+            ))}
+          </NativeSelect>
+          <div className="flex flex-wrap gap-2">
+            {RUN_REPORTS.map((r) => (
+              <Button
+                key={r.key}
+                size="sm"
+                variant="outline"
+                disabled={!selected || busy !== null}
+                onClick={() => getFile(r.key, `reports/runs/${run}/${r.key}`, `${r.key}-${stamp}.${r.ext}`)}
+              >
+                <Download className="size-4" />
+                {t(`names.${r.key}`)}
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("tds")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("tdsHint")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="number" aria-label={t("taxYear")} className="w-28" value={year} onChange={(e) => setYear(e.target.value)} />
+            <NativeSelect aria-label={t("quarter")} value={quarter} onChange={(e) => setQuarter(e.target.value)}>
+              {["1", "2", "3", "4"].map((q) => (
+                <option key={q} value={q}>
+                  {t("quarterN", { n: q })}
+                </option>
+              ))}
+            </NativeSelect>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!/^\d{4}$/.test(year) || busy !== null}
+              onClick={() => getFile("tds", `reports/tds-return?tax_year=${year}&quarter=${quarter}`, `tds-return-${year}-Q${quarter}.xlsx`)}
+            >
+              <Download className="size-4" />
+              {t("names.tds")}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+===== src\components\tax-adjustments.tsx =====
+"use client";
+
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
+import { Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FormField } from "@/components/form-field";
+import { NativeSelect } from "@/components/native-select";
+import { api } from "@/lib/api";
+import { useChoices } from "@/lib/choices";
+import { useSave } from "@/lib/crud";
+import { employeeLabel, isExited } from "@/lib/employee-label";
+import { describeError } from "@/lib/errors";
+import { fieldError, handleSaveError } from "@/lib/form";
+import { toId } from "@/lib/ids";
+import { money } from "@/lib/money";
+import { monthLabel } from "@/lib/month";
+import { canManage } from "@/lib/roles";
+import { MONEY_RE, type Adjustment } from "@/lib/tax";
+import { useEmployeeNames } from "@/lib/use-employees";
+import { useMe } from "@/lib/use-me";
+
+const schema = z.object({
+  employee: z.string().min(1),
+  month: z.string().min(1),
+  kind: z.string().min(1),
+  amount: z.string().trim().regex(MONEY_RE),
+  description: z.string().trim(),
+});
+type Values = z.infer<typeof schema>;
+const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+
+export function TaxAdjustments() {
+  const ta = useTranslations("tax");
+  const t = useTranslations("tax.adjustments");
+  const c = useTranslations("common");
+  const { data: me } = useMe();
+  const writable = me ? canManage(me.role) : false;
+  const { employees, nameOf } = useEmployeeNames();
+  const save = useSave<Adjustment>("tax/adjustments");
+  const choices = useChoices("tax/adjustments", writable);
+  const kinds = choices.data?.kind ?? [];
+  const kindLabel = (v: string) => kinds.find((k) => k.value === v)?.label ?? v;
+
+  const [month, setMonth] = useState("");
+  const [emp, setEmp] = useState("");
+  const list = useQuery({
+    queryKey: ["tax/adjustments", month, emp],
+    queryFn: () => {
+      const q = [month && `month=${month}-01`, emp && `employee=${emp}`].filter(Boolean).join("&");
+      return api<Adjustment[]>(q ? `tax/adjustments?${q}` : "tax/adjustments");
+    },
+  });
+
+  const [editing, setEditing] = useState<Adjustment | "new" | null>(null);
+  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { employee: "", month: thisMonth(), kind: "", amount: "", description: "" } });
+  const errors = form.formState.errors;
+  const req = c("required");
+
+  function openForm(item: Adjustment | "new") {
+    form.reset(
+      item === "new"
+        ? { employee: "", month: thisMonth(), kind: "", amount: "", description: "" }
+        : { employee: String(item.employee), month: item.month.slice(0, 7), kind: item.kind, amount: item.amount, description: item.description },
+    );
+    setEditing(item);
+  }
+
+  async function onSubmit(v: Values) {
+    try {
+      await save.mutateAsync({
+        id: editing !== null && editing !== "new" ? editing.id : undefined,
+        data: { employee: toId(v.employee), month: `${v.month}-01`, kind: v.kind, amount: v.amount, description: v.description },
+      });
+      toast.success(c("saved"));
+      setEditing(null);
+    } catch (e) {
+      handleSaveError(form, e);
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>{t("title")}</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="month" aria-label={t("month")} className="w-40" value={month} onChange={(e) => setMonth(e.target.value)} />
+            <NativeSelect aria-label={ta("employee")} value={emp} onChange={(e) => setEmp(e.target.value)}>
+              <option value="">{ta("allEmployees")}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={String(e.id)}>
+                  {nameOf(e.id)}
+                </option>
+              ))}
+            </NativeSelect>
+            {writable && (
+              <Button size="sm" onClick={() => openForm("new")}>
+                <Plus className="size-4" />
+                {c("add")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("hint")}</p>
+          {list.isPending ? (
+            <Skeleton className="h-24 w-full" />
+          ) : list.isError ? (
+            <p className="text-sm text-destructive">{describeError(list.error)}</p>
+          ) : list.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("none")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("month")}</TableHead>
+                  <TableHead>{ta("employee")}</TableHead>
+                  <TableHead>{t("kind")}</TableHead>
+                  <TableHead className="text-right">{t("amount")}</TableHead>
+                  <TableHead>{t("description")}</TableHead>
+                  {writable && <TableHead className="w-16 text-right">{c("actions")}</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.data.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell>{monthLabel(a.month)}</TableCell>
+                    <TableCell className="font-medium">{nameOf(a.employee)}</TableCell>
+                    <TableCell>{kindLabel(a.kind)}</TableCell>
+                    <TableCell className="text-right">{money(a.amount)}</TableCell>
+                    <TableCell className="max-w-48 truncate">{a.description || "-"}</TableCell>
+                    {writable && (
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" aria-label={c("edit")} onClick={() => openForm(a)}>
+                          <Pencil className="size-4" />
+                        </Button>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editing === "new" ? t("addTitle") : t("editTitle")}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+            <FormField id="ad-employee" label={ta("employee")} error={fieldError(errors.employee, req)}>
+              <NativeSelect id="ad-employee" disabled={editing !== "new"} {...form.register("employee")}>
+                <option value="">{c("choose")}</option>
+                {employees
+                  .filter((e) => !isExited(e) || (editing !== null && editing !== "new" && String(editing.employee) === String(e.id)))
+                  .map((e) => (
+                    <option key={e.id} value={String(e.id)}>
+                      {employeeLabel(e)}
+                    </option>
+                  ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ad-month" label={t("month")} hint={t("monthHint")} error={fieldError(errors.month, req)}>
+              <Input id="ad-month" type="month" {...form.register("month")} />
+            </FormField>
+            <FormField id="ad-kind" label={t("kind")} error={fieldError(errors.kind, req)}>
+              <NativeSelect id="ad-kind" disabled={choices.isPending} {...form.register("kind")}>
+                <option value="">{choices.isPending ? c("loading") : c("choose")}</option>
+                {kinds.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {k.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ad-amount" label={t("amount")} error={fieldError(errors.amount, req, t("invalidAmount"))}>
+              <Input id="ad-amount" inputMode="decimal" {...form.register("amount")} />
+            </FormField>
+            <FormField id="ad-desc" label={t("description")} error={fieldError(errors.description, req)}>
+              <Input id="ad-desc" {...form.register("description")} />
+            </FormField>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {c("cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {c("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+===== src\app\(app)\bonus\page.tsx =====
+"use client";
+
+import { StatutoryBonus } from "@/components/statutory-bonus";
+
+export default function BonusRoute() {
+  return <StatutoryBonus />;
+}
+
+===== src\app\(app)\payroll\page.tsx =====
+"use client";
+
+import { useTranslations } from "next-intl";
+import { PayrollAdjustments } from "@/components/payroll-adjustments";
+import { PayrollRuns } from "@/components/payroll-runs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+export default function PayrollPage() {
+  const t = useTranslations("payroll");
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t("title")}</h1>
+      <Tabs defaultValue="runs">
+        <TabsList>
+          <TabsTrigger value="runs">{t("tabs.runs")}</TabsTrigger>
+          <TabsTrigger value="adjustments">{t("tabs.adjustments")}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="runs" className="mt-4">
+          <PayrollRuns />
+        </TabsContent>
+        <TabsContent value="adjustments" className="mt-4">
+          <PayrollAdjustments />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+===== messages top-level keys =====
+app, login, nav, roles, shell, dashboard, common, org, employees, salary, attendance, payroll, payslips, tax, reports, audit, settlements, users, mySettlement, account, payrollAdjustments, loans, myLoans, bonus
+
+===== messages en.json: loans section =====
+{
+    "title":  "Loans and advances",
+    "hint":  "Interest-free. EMIs are deducted automatically in the payroll of their month. HR creates a loan, Finance approves it.",
+    "add":  "New loan",
+    "addTitle":  "New loan or advance",
+    "editTitle":  "Edit draft loan",
+    "detailTitle":  "Loan details",
+    "employee":  "Employee",
+    "allEmployees":  "All employees",
+    "kind":  "Type",
+    "kinds":  {
+                  "loan":  "Loan",
+                  "advance":  "Salary advance"
+              },
+    "principal":  "Amount",
+    "installments":  "Number of EMIs",
+    "installmentsHint":  "Between 1 and 120 monthly EMIs.",
+    "firstMonth":  "First EMI month",
+    "firstMonthHint":  "Must be a month whose payroll is not yet approved.",
+    "purpose":  "Purpose",
+    "emi":  "EMI",
+    "recovered":  "Recovered",
+    "outstanding":  "Outstanding",
+    "status":  "Status",
+    "allStatuses":  "All statuses",
+    "statuses":  {
+                     "draft":  "Draft",
+                     "approved":  "Approved",
+                     "closed":  "Closed",
+                     "cancelled":  "Cancelled"
+                 },
+    "none":  "No loans found.",
+    "view":  "View",
+    "edit":  "Edit",
+    "schedule":  "EMI schedule",
+    "month":  "Month",
+    "amount":  "Amount",
+    "reason":  "Note",
+    "instStatus":  {
+                       "scheduled":  "Scheduled",
+                       "deducted":  "Deducted",
+                       "skipped":  "Skipped",
+                       "settled":  "Settled",
+                       "overdue":  "Overdue"
+                   },
+    "overdueHint":  "Overdue EMIs were not deducted in their month. They are not carried forward; skip them to move them to the end of the schedule.",
+    "closeNote":  "Closing note",
+    "back":  "Back",
+    "actions":  {
+                    "approve":  "Approve",
+                    "cancel":  "Cancel loan",
+                    "close":  "Close loan",
+                    "skip":  "Skip"
+                },
+    "confirm":  {
+                    "approve":  {
+                                    "title":  "Approve loan",
+                                    "text":  "Approve the {amount} loan for {name}? EMIs will be deducted automatically in payroll from the first EMI month. Calculated payroll runs from that month go back to draft."
+                                },
+                    "cancel":  {
+                                   "title":  "Cancel loan",
+                                   "text":  "Cancel the {amount} loan for {name}? No EMI will be deducted for it."
+                               },
+                    "close":  {
+                                  "title":  "Close loan",
+                                  "text":  "Close the {amount} loan for {name} as repaid outside payroll? Remaining EMIs will no longer be deducted.",
+                                  "label":  "How was the balance paid?"
+                              },
+                    "skip":  {
+                                 "title":  "Skip EMI",
+                                 "text":  "Skip the {month} EMI of {amount} for {name}? It is not deducted in that month, and an equal EMI is added after the last month.",
+                                 "label":  "Reason for skipping"
+                             }
+                },
+    "done":  {
+                 "approve":  "Loan approved",
+                 "cancel":  "Loan cancelled",
+                 "close":  "Loan closed",
+                 "skip":  "EMI skipped"
+             },
+    "invalidAmount":  "Enter a valid amount greater than zero.",
+    "invalidInstallments":  "Enter a whole number from 1 to 120."
+}
+
+===== messages en.json: nav section =====
+{
+    "dashboard":  "Dashboard",
+    "organisation":  "Company and branches",
+    "employees":  "Employees",
+    "salary":  "Salary",
+    "attendance":  "Attendance",
+    "payroll":  "Payroll runs",
+    "tax":  "Tax",
+    "settlements":  "Settlements",
+    "reports":  "Reports",
+    "audit":  "Audit log",
+    "myPayslips":  "My payslips",
+    "myTax":  "My tax",
+    "payslips":  "Payslips",
+    "myLeave":  "My leave",
+    "users":  "Users",
+    "mySettlement":  "My settlement",
+    "account":  "My account",
+    "loans":  "Loans",
+    "myLoans":  "My loans",
+    "bonus":  "Statutory bonus"
+}
